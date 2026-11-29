@@ -43,6 +43,8 @@ def ensure_ami_home(home: Optional[Path] = None) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     for sub in ("data", "plugins", "releases", "conversations", "logs"):
         (root / sub).mkdir(parents=True, exist_ok=True)
+    # Local model cache (OWW / future); whisper may still use HF cache
+    (root / "resources" / "models").mkdir(parents=True, exist_ok=True)
     return root
 
 

@@ -122,16 +122,58 @@ Dev checkout run stays default (`run` without `--release`).
 
 ---
 
-## 3b. Day-zero commands (P0)
+## 3b. Day-zero commands (setup + doctor)
+
+Config SoR is always:
+
+```text
+~/.ami/ami_config.yaml          # copied from repo config_template.yaml
+# or $AMI_HOME/ami_config.yaml
+```
+
+Secrets: `~/.ami/.env` (never commit; doctor/setup never print values).  
+Model cache root: `~/.ami/resources/models/` (OWW / future). **LLM weights live in Ollama’s library**, not that folder.
+
+### Copy-paste bring-up
 
 ```bash
-ami init                 # ~/.ami + config + .env scaffold
-ami secrets check        # presence only — never prints values
-ami doctor
-ami systemd install      # user unit → ami run
-systemctl --user enable --now ami.service
-ami run                  # foreground full glass appliance
+# 1) dirs + config SoR + .env scaffold (+ doctor)
+python -m ami.cli setup
+
+# 2) provider + download local model (Ollama must be installed/running)
+python -m ami.cli setup provider --backend ollama --model llama3.2:1b --pull
+
+# cloud instead:
+# python -m ami.cli setup provider --backend xai --model grok-2
+# $EDITOR ~/.ami/.env   # set XAI_API_KEY=… (presence only in doctor)
+
+# 3) health gate
+python -m ami.cli doctor
+
+# 4) glass
+python -m ami.cli run
 ```
+
+### setup surface
+
+| Command | Does |
+|---------|------|
+| `ami setup` | Ensure `~/.ami/`, write `ami_config.yaml` if missing, `.env` scaffold, then `doctor` |
+| `ami setup --backend ollama --model … --pull` | Bootstrap + write llm block + `ollama pull` + doctor |
+| `ami setup provider --backend …` | Write `llm` / optional `stt` into config SoR |
+| `ami setup models list` | List models on configured Ollama |
+| `ami setup models pull [name]` | Download via `ollama pull` or HTTP `/api/pull` |
+| `ami init` | Bootstrap only (no doctor) — alias |
+
+### doctor surface
+
+```bash
+python -m ami.cli doctor              # probe Ollama / cloud keys
+python -m ami.cli doctor --no-probe   # paths/config only
+python -m ami.cli doctor --strict     # warnings also fail
+```
+
+Exit **1** when config missing, Ollama down/model missing (local backend), cloud key missing, or import fail.
 
 Installer: `bash rpi_install.sh` (idempotent; `AMI_BRANCH` pin; **does not** delete `~/.ami`).
 
@@ -142,14 +184,12 @@ PCB brief: `docs/hardware/PCB_BRIEF_I2S_AUDIO.md`.
 
 ### 4.1 Generate config
 
-Any of:
-
 ```bash
-python -m ami.cli doctor          # constructs Config → copies template if needed
-# or first full run
+python -m ami.cli setup               # preferred
+# or: python -m ami.cli init
 ```
 
-Edit: `~/.ami/ami_config.yaml`
+Edit: `~/.ami/ami_config.yaml` (SoR — not the repo template after first copy).
 
 ### 4.2 Minimum knobs for a useful first run
 

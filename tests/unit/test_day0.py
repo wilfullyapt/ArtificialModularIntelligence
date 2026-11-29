@@ -22,6 +22,7 @@ def test_ensure_ami_home_creates_subdirs(tmp_path: Path):
     assert home.is_dir()
     for name in ("data", "plugins", "releases", "conversations", "logs"):
         assert (home / name).is_dir()
+    assert (home / "resources" / "models").is_dir()
 
 
 def test_config_created_once(tmp_path: Path):

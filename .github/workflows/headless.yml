@@ -56,4 +56,5 @@ jobs:
             tests/unit/test_day0.py \
             tests/unit/test_system1.py \
             tests/unit/test_delegate_system1.py \
+            tests/unit/test_setup_doctor.py \
             -v --tb=short

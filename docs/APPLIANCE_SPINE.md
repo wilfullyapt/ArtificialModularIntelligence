@@ -62,9 +62,23 @@
 - [x] Plan-then-act = tool calls with **new** subtask hashes (not silent self-recursion)
 - [x] Doctor validates entry subset; headless tests for grocery direct path
 
+## Phase Ops — setup + doctor (provider/models)
+
+- [x] Config SoR locked: `~/.ami/ami_config.yaml` (template → device copy)
+- [x] `ami setup` day-zero bootstrap + optional provider/model pull + doctor
+- [x] `ami setup provider` / `ami setup models list|pull`
+- [x] `ami doctor` probes Ollama model presence or cloud key presence (never prints secrets)
+- [x] `~/.ami/resources/models` cache dir created on setup
+
 ## Operator cheatsheet
 
 ```bash
+python -m ami.cli setup
+python -m ami.cli setup provider --backend ollama --model llama3.2:1b --pull
+python -m ami.cli setup models list
+python -m ami.cli setup models pull llama3.2:1b
+python -m ami.cli doctor
+python -m ami.cli doctor --no-probe
 python -m ami.cli plugin validate ./path/to/plugin
 python -m ami.cli plugin install user/repo@v0.1.0 --enable
 python -m ami.cli plugin install wilfullyapt/ami-headspace-template@v0.1.0 --enable

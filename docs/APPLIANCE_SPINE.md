@@ -52,6 +52,16 @@
 - [x] Launcher: `~/.local/bin/ami` → `python -m ami.cli` (pyproject `ami` entry = cli)
 - [x] Audio architecture locked: **I2S HAT-style** PCB (2 speakers + mic)
 
+## Phase S1 — System-1 router + strange loop
+
+- [x] Pure `System1Router` (L0 scripted + L1 triggers/EXAMPLES) — no router model download
+- [x] Config: `entry_headspaces` ⊂ `enabled_headspaces`; `routing.entry: system1`
+- [x] High-conf tool short-circuit even if hs ∉ entry (Wil B); else entry-set only (A)
+- [x] Universal `delegate_headspace_task` (System-1 → tool|ask|do)
+- [x] Brain turn owner; System-1 pure (no side effects)
+- [x] Plan-then-act = tool calls with **new** subtask hashes (not silent self-recursion)
+- [x] Doctor validates entry subset; headless tests for grocery direct path
+
 ## Operator cheatsheet
 
 ```bash

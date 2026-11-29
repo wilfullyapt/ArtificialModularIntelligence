@@ -203,8 +203,32 @@ def cmd_doctor() -> int:
     print(f"  enabled:    {', '.join(enabled) or '(none)'}")
     print(f"  llm:        {(data.get('llm') or {}).get('backend', '(unset)')}")
     print(f"  stt:        {(data.get('stt') or {}).get('backend', '(unset)')}")
-    speak = (data.get("routing") or {}).get("speak", "auto")
+    routing = data.get("routing") or {}
+    speak = routing.get("speak", "auto")
+    entry_mode = routing.get("entry", "corespace_prefer")
+    print(f"  entry:      {entry_mode}")
     print(f"  speak:      {speak}")
+    entry_hs = data.get("entry_headspaces")
+    if entry_hs is None:
+        print("  entry_hs:   (default corespace if enabled)")
+    else:
+        print(f"  entry_hs:   {', '.join(str(x) for x in entry_hs) if isinstance(entry_hs, list) else entry_hs}")
+        # Validate subset
+        try:
+            from ami.ai.routing.system1 import validate_entry_subset
+
+            errs = validate_entry_subset(enabled, entry_hs if isinstance(entry_hs, list) else [entry_hs])
+            for e in errs:
+                print(f"  WARN:       {e}")
+        except Exception:
+            pass
+    s1 = routing.get("system1") or {}
+    if s1:
+        print(
+            f"  system1:    mode={s1.get('mode', 'rules')} "
+            f"direct>={s1.get('confidence_direct', 0.75)} "
+            f"enter>={s1.get('confidence_enter', 0.45)}"
+        )
     print(f"  convos:     {cfg.convos_dir}")
     env_path = cfg.data_dir / ".env"
     print(f"  secrets:    {env_path} ({'ok' if env_path.is_file() else 'MISSING — ami init'})")

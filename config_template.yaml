@@ -61,16 +61,28 @@ logging:
   level: WARNING
 
 # Enabled Headspaces (builtin package names under ami/builtin/)
+# Full mesh load + tools + GUI/blueprint
 enabled_headspaces:
   - corespace
   - markdown
   - neighbors
 
+# Human front doors (subset of enabled). Non-entry peers only via delegate_headspace_task
+# unless System-1 high-conf direct tool (Wil lock B).
+entry_headspaces:
+  - corespace
+  # - markdown   # optional: lists/notes as a front door
+
 # Brain routing / delegation
 routing:
-  # corespace_prefer | corespace_first | auto
-  entry: corespace_prefer
-  max_delegate_depth: 3
+  # system1 | corespace_prefer | corespace_first | auto
+  # system1 = pure L0/L1 router + high-conf tool short-circuit; no router model download
+  entry: system1
+  max_delegate_depth: 4
   max_steps: 24
   # speak: auto | thin | llm  (auto = thin when short clear observation; else LLM)
   speak: auto
+  system1:
+    mode: rules            # rules | hybrid | model (model reserved; v1 = rules L0/L1)
+    confidence_direct: 0.75  # >= → tool RPC + thin speak (may bypass entry set)
+    confidence_enter: 0.45   # >= → enter that headspace agent; else default entry

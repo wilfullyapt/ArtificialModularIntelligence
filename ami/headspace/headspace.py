@@ -22,6 +22,7 @@ from .skills import SkillStore, draft_skill_markdown, seed_default_skills
 if TYPE_CHECKING:
     from .hub import DelegationHub
     from ..core.interaction import TurnReceipt
+    from ..ai.brain import Brain
 
 
 def ami_tool(func):
@@ -189,6 +190,7 @@ class Headspace(Primitive):
 
     # Optional hub injected by Brain each turn
     _hub: Optional["DelegationHub"] = None
+    _brain: Optional["Brain"] = None
 
     def __new__(cls, *args, **kwargs):
         if cls is Headspace:
@@ -201,6 +203,10 @@ class Headspace(Primitive):
     def bind_hub(self, hub: Optional["DelegationHub"]) -> None:
         """Attach or clear the cross-headspace delegation hub for this turn."""
         self._hub = hub
+
+    def bind_brain(self, brain: Optional["Brain"]) -> None:
+        """Attach Brain so delegate_headspace_task can re-enter System-1 (optional)."""
+        self._brain = brain
 
     @cached_property
     def tool_names(self):
@@ -350,9 +356,125 @@ class Headspace(Primitive):
         return result.as_tool_string()
 
     @ami_tool
+    def delegate_headspace_task(
+        self,
+        task: str,
+        hint: str = "",
+        mode: str = "auto",
+        context: str = "",
+    ) -> str:
+        """
+        Universal peer outsource via System-1 router (preferred).
+
+        task: what the peer should do.
+        hint: optional headspace or tool name bias.
+        mode: auto | ask | do | tool — auto lets System-1 choose.
+        context: short parent observation (not full chat dump).
+
+        Plan-then-act: call this once per *new* subtask string (new task hash).
+        Do not re-delegate the identical task to yourself — that is refused.
+        """
+        if self._hub is None:
+            return "Delegation hub not attached; cannot delegate."
+
+        prompt = task.strip()
+        if context and context.strip():
+            prompt = f"{task.strip()}\n\nContext: {context.strip()}"
+
+        mode_l = (mode or "auto").strip().lower()
+        brain = getattr(self, "_brain", None)
+
+        # Prefer System-1 when Brain is bound
+        if brain is not None and hasattr(brain, "route_system1"):
+            from ..ai.routing.system1 import task_hash as _task_hash
+
+            th = _task_hash(task)
+            # refuse identical self-task re-entry (plan-then-act must change subtask)
+            allow_self = False
+            decision = brain.route_system1(
+                prompt,
+                moment="delegate",
+                hint=hint or None,
+                from_headspace=self.name,
+                allow_self=allow_self,
+            )
+            # mode override
+            if decision.primary is not None and mode_l in ("ask", "do", "tool"):
+                from ..ai.routing.system1 import RouteCandidate
+
+                p = decision.primary
+                if mode_l == "tool" and not p.tool:
+                    # fall through to do if tool unknown
+                    mode_l = "do"
+                if mode_l in ("ask", "do"):
+                    decision = type(decision)(
+                        primary=RouteCandidate(
+                            headspace=p.headspace,
+                            action=mode_l,
+                            tool=p.tool,
+                            args=p.args,
+                            score=p.score,
+                            reason=p.reason + f"+mode-{mode_l}",
+                        ),
+                        confidence=decision.confidence,
+                        strategy=decision.strategy,
+                        notes=decision.notes,
+                        candidates=decision.candidates,
+                        task_hash=decision.task_hash or th,
+                    )
+                elif mode_l == "tool" and p.tool:
+                    decision = type(decision)(
+                        primary=RouteCandidate(
+                            headspace=p.headspace,
+                            action="tool",
+                            tool=p.tool,
+                            args=p.args,
+                            score=p.score,
+                            reason=p.reason + "+mode-tool",
+                        ),
+                        confidence=decision.confidence,
+                        strategy=decision.strategy,
+                        notes=decision.notes,
+                        candidates=decision.candidates,
+                        task_hash=decision.task_hash or th,
+                    )
+
+            if decision.primary is None:
+                return "System-1 could not route task; try a clearer hint."
+
+            action = decision.action
+            target = decision.headspace or ""
+            if action == "tool" and decision.tool:
+                result = self._hub.call_tool(
+                    target,
+                    decision.tool,
+                    decision.args,
+                    from_headspace=self.name,
+                )
+            elif action == "ask":
+                result = self._hub.ask(target, prompt, from_headspace=self.name)
+            else:
+                result = self._hub.do(target, prompt, from_headspace=self.name)
+            tag = decision.as_route_tag()
+            return f"[{tag}] {result.as_tool_string()}"
+
+        # Fallback without Brain: hint as headspace name or do-path
+        target = (hint or "").strip() or "corespace"
+        if mode_l == "ask":
+            result = self._hub.ask(target, prompt, from_headspace=self.name)
+        elif mode_l == "tool":
+            return (
+                "delegate_headspace_task mode=tool requires System-1/Brain; "
+                "use call_headspace_tool or mode=do."
+            )
+        else:
+            result = self._hub.do(target, prompt, from_headspace=self.name)
+        return result.as_tool_string()
+
+    @ami_tool
     def delegate_to_headspace(self, headspace_name: str, task: str) -> str:
         """
-        Legacy alias for do_headspace (bounded depth). Prefer do_headspace or ask_headspace.
+        Legacy alias for do_headspace (bounded depth). Prefer delegate_headspace_task.
         """
         if self._hub is None:
             return "Delegation hub not attached; cannot delegate."

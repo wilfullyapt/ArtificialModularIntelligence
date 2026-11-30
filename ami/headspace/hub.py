@@ -314,6 +314,7 @@ class DelegationHub:
             "ask_headspace",
             "do_headspace",
             "delegate_to_headspace",
+            "delegate_headspace_task",
             "call_headspace_tool",
             "list_headspace_tools",
             "list_peer_headspaces",

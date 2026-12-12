@@ -122,48 +122,50 @@ Dev checkout run stays default (`run` without `--release`).
 
 ---
 
-## 3b. Day-zero commands (setup + doctor)
+## 3b. Standard device setup (headspaces + models + sync)
 
-Config SoR is always:
+**Contract:** [`docs/DEVICE_SETUP.md`](DEVICE_SETUP.md) — Process A (on-device) then Process B (multi-device sync). Sibling SKUs must mirror these nouns.
+
+Config SoR:
 
 ```text
-~/.ami/ami_config.yaml          # copied from repo config_template.yaml
+~/.ami/ami_config.yaml
 # or $AMI_HOME/ami_config.yaml
 ```
 
-Secrets: `~/.ami/.env` (never commit; doctor/setup never print values).  
-Model cache root: `~/.ami/resources/models/` (OWW / future). **LLM weights live in Ollama’s library**, not that folder.
-
-### Copy-paste bring-up
+### Copy-paste bring-up (Process A)
 
 ```bash
-# 1) dirs + config SoR + .env scaffold (+ doctor)
-python -m ami.cli setup
-
-# 2) provider + download local model (Ollama must be installed/running)
-python -m ami.cli setup provider --backend ollama --model llama3.2:1b --pull
-
-# cloud instead:
-# python -m ami.cli setup provider --backend xai --model grok-2
-# $EDITOR ~/.ami/.env   # set XAI_API_KEY=… (presence only in doctor)
-
-# 3) health gate
+# After code is on the device (clone / rpi_install / release):
+python -m ami.cli setup --profile glass --pull
 python -m ami.cli doctor
-
-# 4) glass
 python -m ami.cli run
+```
+
+That one `setup` call: creates `~/.ami`, writes **glass headspaces**, model defaults, optional Ollama **pull**, then doctor.
+
+### Multi-device link (Process B — when user pairs devices)
+
+```bash
+python -m ami.cli setup sync --provider none
+# or household LAN keep:
+python -m ami.cli setup sync --provider lan --url http://KEEP_IP:4179/v1
+# or cloud headspace sync provider:
+python -m ami.cli setup sync --provider cloud --url https://sync.example/v1
+# $EDITOR ~/.ami/.env  # AMI_SYNC_TOKEN=… for cloud (never printed)
+python -m ami.cli doctor
 ```
 
 ### setup surface
 
 | Command | Does |
 |---------|------|
-| `ami setup` | Ensure `~/.ami/`, write `ami_config.yaml` if missing, `.env` scaffold, then `doctor` |
-| `ami setup --backend ollama --model … --pull` | Bootstrap + write llm block + `ollama pull` + doctor |
-| `ami setup provider --backend …` | Write `llm` / optional `stt` into config SoR |
-| `ami setup models list` | List models on configured Ollama |
-| `ami setup models pull [name]` | Download via `ollama pull` or HTTP `/api/pull` |
-| `ami init` | Bootstrap only (no doctor) — alias |
+| `ami setup --profile glass --pull` | **Standard Process A**: bootstrap + headspaces + model defaults + Ollama pull + doctor |
+| `ami setup device --profile glass` | Headspaces + model defaults only |
+| `ami setup models list\|pull` | Inventory / download Ollama models |
+| `ami setup provider --backend …` | Override llm/stt |
+| `ami setup sync --provider none\|lan\|cloud` | **Process B** multi-device headspace sync |
+| `ami init` | Bootstrap only (no profile) |
 
 ### doctor surface
 

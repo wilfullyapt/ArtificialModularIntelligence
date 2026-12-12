@@ -17,6 +17,9 @@ ENV_TEMPLATE = """# AMI secrets — local only. Never commit this file.
 
 # Optional internet neighbors directory bearer
 # AMI_NEIGHBORS_TOKEN=
+
+# Household headspace sync (ami setup sync --provider cloud|lan)
+# AMI_SYNC_TOKEN=
 """
 
 # Keys we acknowledge for presence checks (expand carefully)
@@ -25,6 +28,7 @@ KNOWN_SECRET_KEYS = (
     "ANTHROPIC_API_KEY",
     "OPENAI_API_KEY",
     "AMI_NEIGHBORS_TOKEN",
+    "AMI_SYNC_TOKEN",
 )
 
 

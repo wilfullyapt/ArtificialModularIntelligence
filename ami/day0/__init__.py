@@ -8,6 +8,17 @@ from .bootstrap import (
     ensure_env_scaffold,
     secrets_status,
 )
+from .device_setup import (
+    DEFAULT_PROFILE,
+    DEVICE_PROFILES,
+    apply_device_profile,
+    apply_sync_provider,
+    ensure_headspace_data_dirs,
+    get_profile,
+    list_profile_ids,
+    validate_device_headspaces,
+    validate_sync_config,
+)
 from .provider_setup import (
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OLLAMA_OPENAI,
@@ -32,11 +43,20 @@ __all__ = [
     "default_unit_path",
     "DEFAULT_OLLAMA_MODEL",
     "DEFAULT_OLLAMA_OPENAI",
+    "DEFAULT_PROFILE",
+    "DEVICE_PROFILES",
+    "apply_device_profile",
+    "apply_sync_provider",
     "apply_llm_provider",
     "apply_stt",
     "config_path_for",
     "diagnose_provider",
+    "ensure_headspace_data_dirs",
+    "get_profile",
     "list_ollama_models",
+    "list_profile_ids",
     "models_dir_for",
     "pull_ollama_model",
+    "validate_device_headspaces",
+    "validate_sync_config",
 ]

@@ -1,13 +1,11 @@
 # NEXT — experience family craft (AMI glass repo)
 
-Ordered next changes **in this monorepo** for the multi-device experience:
+**Priority lock (Wil 2026-12-12):** standardize **device setup** (headspaces + model downloads + sync provider) in this monorepo **before** per-SKU feature branches.
 
-1. **Keep EXPERIENCE.md + config profiles** — `ami setup profile glass|desk` writing `enabled_headspaces` from EXPERIENCE  
-2. **Shared sync contract** — add `docs/SYNC.md` (`ami.sync/v1`) mirrored to AMI-Stronghold / mobile-ami / AMI-Kids  
-3. **Vox claim consumer** — attach claim on turn before teacher  
-4. **Organ stubs** — keeper → hearth → teacher → builder (desk)  
-5. **Ward thin client** — status tools calling keep posture API  
-6. **Glass smoke** — real Pi day-0 path still open (install → doctor → receipt)  
-7. **Directory** — already craft-green; prove two-glass mesh when ready  
+1. ~~Standard Process A/B setup~~ — `docs/DEVICE_SETUP.md` + `ami setup --profile` / `setup sync`
+2. Mirror DEVICE_SETUP into AMI-Stronghold / mobile-ami / AMI-Kids entrypoints (same keys)
+3. Runtime `ami.sync/v1` protocol implementing `sync.*` config (after UX is stable)
+4. Vox claim consumer + keeper/hearth/teacher stubs
+5. Real Pi glass smoke
 
-Out of tree but coupled: AMI-Stronghold ward/forge host · mobile-ami courier/pair · AMI-Kids teacher thin client.
+Out of tree but blocked on (2): keep ward host · kids pair · pocket courier.

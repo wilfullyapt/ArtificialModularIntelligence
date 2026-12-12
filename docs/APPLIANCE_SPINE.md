@@ -70,13 +70,22 @@
 - [x] `ami doctor` probes Ollama model presence or cloud key presence (never prints secrets)
 - [x] `~/.ami/resources/models` cache dir created on setup
 
+## Phase Ops2 — standard device setup (headspaces + models + sync)
+
+- [x] `docs/DEVICE_SETUP.md` family contract (Process A on-device, Process B sync provider)
+- [x] Device profiles: glass | desk | keep | pocket | kids
+- [x] Config keys: `device.*` + `sync.provider|endpoint|token_env|scope`
+- [x] `ami setup --profile` / `setup device` / `setup sync`
+- [x] Doctor reports profile + sync; per-headspace data dirs
+
 ## Operator cheatsheet
 
 ```bash
-python -m ami.cli setup
-python -m ami.cli setup provider --backend ollama --model llama3.2:1b --pull
+python -m ami.cli setup --profile glass --pull
+python -m ami.cli setup device --profile glass
 python -m ami.cli setup models list
 python -m ami.cli setup models pull llama3.2:1b
+python -m ami.cli setup sync --provider none
 python -m ami.cli doctor
 python -m ami.cli doctor --no-probe
 python -m ami.cli plugin validate ./path/to/plugin
@@ -98,3 +107,4 @@ python -m ami.cli doctor
 
 Releases live under `~/.ami/releases/`. Plugins under `~/.ami/plugins/<id>/`.
 Directory peers under `~/.ami/directory/` when `--data` is set. Contract: `docs/NEIGHBORS_CONTRACT.md`.
+Device setup contract: `docs/DEVICE_SETUP.md`.

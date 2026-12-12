@@ -5,12 +5,18 @@ Releases:  ~/.ami/releases/{CURRENT,PREVIOUS,<tag>/}
 Plugins:   ~/.ami/plugins/<id>/
 Secrets:   ~/.ami/.env
 Models:    ~/.ami/resources/models/  (+ Ollama library for LLM weights)
+Sync:      config.sync + AMI_SYNC_TOKEN (multi-device headspace link)
 
-Day-zero hammers:
-  python -m ami.cli setup
+Standard day-zero (Process A — every custom device):
+  python -m ami.cli setup --profile glass --pull
+  python -m ami.cli doctor
+
+Pieces:
+  python -m ami.cli setup device --profile glass
   python -m ami.cli setup provider --backend ollama --model llama3.2:1b --pull
   python -m ami.cli setup models pull llama3.2:1b
-  python -m ami.cli doctor
+  python -m ami.cli setup sync --provider none
+  python -m ami.cli setup sync --provider cloud --url https://sync.example/v1
 
 Also:
   python -m ami.cli init              # alias: setup bootstrap only
@@ -269,6 +275,43 @@ def cmd_doctor(
     if not enabled:
         print("  WARN:       enabled_headspaces empty")
 
+    critical_fail = False
+    any_fail = False
+
+    _raw_device = data.get("device")
+    device: Dict[str, Any] = _raw_device if isinstance(_raw_device, dict) else {}
+    print(f"  profile:    {device.get('profile') or '(unset — ami setup --profile glass)'}")
+    planned = device.get("planned_headspaces") or []
+    if isinstance(planned, list) and planned:
+        print(f"  planned:    {', '.join(str(x) for x in planned)}")
+
+    _raw_sync = data.get("sync")
+    sync: Dict[str, Any] = _raw_sync if isinstance(_raw_sync, dict) else {}
+    print(
+        f"  sync:       provider={sync.get('provider', '(unset)')} "
+        f"endpoint={sync.get('endpoint') or '(none)'}"
+    )
+    from ami.day0.device_setup import validate_device_headspaces, validate_sync_config
+
+    for e in validate_sync_config(data if sync else {"sync": {"provider": "none"}}):
+        print(f"  WARN:       {e}")
+        any_fail = True
+
+    discoverable: List[str] = []
+    try:
+        from ami.core.registry import PluginCache
+
+        cache = PluginCache.load_from_plugin_dir(_repo_root() / "ami" / "builtin", home / "plugins")
+        discoverable = sorted(cache.names)
+    except Exception:
+        discoverable = []
+
+    hs_errs = validate_device_headspaces(data, discoverable=discoverable or None)
+    # Missing organs on portable profiles are warnings only (not critical).
+    for e in hs_errs:
+        print(f"  WARN:       {e}")
+        any_fail = True
+
     routing = data.get("routing") or {}
     speak = routing.get("speak", "auto")
     entry_mode = routing.get("entry", "corespace_prefer")
@@ -304,12 +347,16 @@ def cmd_doctor(
     keys_set = st.get("keys_set") or []
     if isinstance(keys_set, list) and keys_set:
         print(f"  secrets set:{', '.join(str(k) for k in keys_set)}")
+    # Cloud sync wants token present (warn only)
+    if str(sync.get("provider") or "").lower() == "cloud":
+        token_env = str(sync.get("token_env") or "AMI_SYNC_TOKEN")
+        if token_env not in set(keys_set if isinstance(keys_set, list) else []):
+            print(f"  WARN:       sync cloud missing {token_env} in .env (value never shown)")
+            any_fail = True
 
     # Provider / models
     print("  --- provider ---")
     report = diagnose_provider(data, ami_home=home, probe_network=probe)
-    critical_fail = False
-    any_fail = False
     for item in report.items:
         if item.name == "config":
             continue  # already printed
@@ -370,7 +417,7 @@ def cmd_doctor(
     print("  ---")
     if critical_fail or (strict and any_fail):
         print("  result:     NOT READY — fix FAILs, then re-run doctor")
-        print("  hint:       ami setup && ami setup provider --backend ollama --model llama3.2:1b --pull")
+        print("  hint:       ami setup --profile glass --pull && ami doctor")
         return 1
     if any_fail:
         print("  result:     READY WITH WARNINGS")
@@ -510,6 +557,94 @@ def cmd_setup_models_pull(model: str, *, ami_home: Optional[Path] = None) -> int
     return 0 if ok else 1
 
 
+def cmd_setup_device(
+    *,
+    profile: str,
+    ami_home: Optional[Path] = None,
+    only_shipped: Optional[bool] = None,
+    set_models: bool = True,
+) -> int:
+    """Process A piece: write device.profile + headspaces (+ model defaults)."""
+    from ami.day0.device_setup import (
+        apply_device_profile,
+        ensure_headspace_data_dirs,
+        get_profile,
+    )
+
+    cmd_setup_bootstrap(ami_home=ami_home)
+    home = _resolve_ami_home(ami_home)
+    path = _config_path(home)
+    data = _load_raw_config(path)
+    try:
+        apply_device_profile(data, profile, only_shipped=only_shipped, set_models=set_models)
+        prof = get_profile(profile)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    _save_raw_config(path, data)
+    enabled = _enabled_list(data)
+    created = ensure_headspace_data_dirs(home, enabled)
+    llm = data.get("llm") or {}
+    stt = data.get("stt") or {}
+    sync = data.get("sync") or {}
+    print("AMI setup device")
+    print(f"  profile:  {prof.id} — {prof.description}")
+    print(f"  wrote:    {path}")
+    print(f"  enabled:  {', '.join(enabled)}")
+    print(f"  entry:    {', '.join(str(x) for x in (data.get('entry_headspaces') or []))}")
+    print(f"  planned:  {', '.join(str(x) for x in (data.get('device') or {}).get('planned_headspaces') or [])}")
+    print(f"  llm:      {llm.get('backend')} / {llm.get('model')}")
+    print(f"  stt:      {stt.get('backend')} / {stt.get('model')}")
+    print(f"  sync:     provider={sync.get('provider')} endpoint={sync.get('endpoint') or '(none)'}")
+    if created:
+        print(f"  data:     created {', '.join(created)}")
+    else:
+        print(f"  data:     ok under {home / 'data'}")
+    return 0
+
+
+def cmd_setup_sync(
+    *,
+    provider: str,
+    url: Optional[str] = None,
+    token_env: Optional[str] = None,
+    ami_home: Optional[Path] = None,
+) -> int:
+    """Process B: configure multi-device headspace sync provider."""
+    from ami.day0.device_setup import apply_sync_provider, validate_sync_config
+
+    cmd_setup_bootstrap(ami_home=ami_home)
+    home = _resolve_ami_home(ami_home)
+    path = _config_path(home)
+    data = _load_raw_config(path)
+    try:
+        apply_sync_provider(
+            data,
+            provider=provider,
+            endpoint=url,
+            token_env=token_env,
+        )
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    errs = validate_sync_config(data)
+    _save_raw_config(path, data)
+    sync = data.get("sync") or {}
+    print("AMI setup sync")
+    print(f"  wrote:     {path}")
+    print(f"  provider:  {sync.get('provider')}")
+    print(f"  endpoint:  {sync.get('endpoint') or '(none)'}")
+    print(f"  token_env: {sync.get('token_env')}")
+    print(f"  scope:     {', '.join(str(x) for x in (sync.get('scope') or []))}")
+    if str(sync.get("provider")) == "cloud":
+        print("  secrets:   set AMI_SYNC_TOKEN in ~/.ami/.env (never printed)")
+    if str(sync.get("provider")) == "lan":
+        print("  note:      LAN sync talks to household keep/directory — no cloud required")
+    for e in errs:
+        print(f"  WARN:      {e}")
+    return 1 if errs else 0
+
+
 def cmd_setup(
     *,
     ami_home: Optional[Path] = None,
@@ -520,31 +655,65 @@ def cmd_setup(
     base_url: Optional[str] = None,
     pull: bool = False,
     doctor_after: bool = True,
+    profile: Optional[str] = None,
+    sync_provider: Optional[str] = None,
+    sync_url: Optional[str] = None,
 ) -> int:
     """
-    Primary day-zero command.
+    Standard day-zero (Process A).
 
     1) bootstrap dirs + config SoR + .env
-    2) optional provider write + model pull
-    3) doctor (default)
+    2) device profile → headspaces + model defaults (default profile: glass)
+    3) optional provider override + model pull
+    4) optional sync provider (Process B can also run later)
+    5) doctor (default)
     """
+    from ami.day0.device_setup import DEFAULT_PROFILE
+
     rc = cmd_setup_bootstrap(ami_home=ami_home, force_config=force_config, force_env=force_env)
     if rc != 0:
         return rc
+
+    # Always apply a device profile so headspaces are standardized on first setup.
+    prof = (profile or DEFAULT_PROFILE).strip() or DEFAULT_PROFILE
+    rc = cmd_setup_device(profile=prof, ami_home=ami_home, set_models=True)
+    if rc != 0:
+        return rc
+
     if backend:
         rc = cmd_setup_provider(
             backend=backend,
             model=model,
             base_url=base_url,
-            pull=pull,
+            pull=False,
             ami_home=ami_home,
         )
         if rc != 0:
             return rc
-    elif pull and model:
-        rc = cmd_setup_models_pull(model, ami_home=ami_home)
+
+    if sync_provider:
+        rc = cmd_setup_sync(
+            provider=sync_provider,
+            url=sync_url,
+            ami_home=ami_home,
+        )
         if rc != 0:
             return rc
+
+    if pull:
+        # Pull configured (or override) Ollama model — standard model download step.
+        home = _resolve_ami_home(ami_home)
+        data = _load_raw_config(_config_path(home))
+        llm = data.get("llm") or {}
+        if str(llm.get("backend") or "ollama") == "ollama":
+            target = (model or str(llm.get("model") or "")).strip()
+            rc = cmd_setup_models_pull(target, ami_home=ami_home)
+            if rc != 0:
+                return rc
+        else:
+            print("  pull:     skipped (llm.backend is not ollama)")
+
+    print("  next:     ami setup sync --provider lan|cloud   # multi-device (optional)")
     print("  next:     ami doctor")
     print("  run:      ami run")
     if doctor_after:
@@ -585,7 +754,7 @@ def cmd_init(
     """Alias for setup bootstrap (dirs + config + secrets scaffold)."""
     rc = cmd_setup_bootstrap(ami_home=ami_home, force_config=force_config, force_env=force_env)
     if rc == 0:
-        print("  next: ami setup provider --backend ollama --model llama3.2:1b --pull")
+        print("  next: ami setup --profile glass --pull")
         print("  then: ami doctor")
     return rc
 
@@ -695,7 +864,7 @@ def build_parser() -> argparse.ArgumentParser:
     # --- setup (primary day-zero) ---
     setup_p = sub.add_parser(
         "setup",
-        help="Day-zero: ensure config SoR + optional provider/models (then doctor)",
+        help="Standard device setup: profile headspaces + models (+ optional sync), then doctor",
     )
     setup_sub = setup_p.add_subparsers(dest="setup_cmd", required=False)
 
@@ -703,11 +872,36 @@ def build_parser() -> argparse.ArgumentParser:
     setup_p.add_argument("--ami-home", default="", help="Override ~/.ami")
     setup_p.add_argument("--force-config", action="store_true")
     setup_p.add_argument("--force-env", action="store_true", help="Overwrite .env (DESTROYS keys)")
-    setup_p.add_argument("--backend", default="", help="Also configure llm.backend (ollama|xai|anthropic)")
+    setup_p.add_argument(
+        "--profile",
+        default="",
+        help="Device profile: glass|desk|keep|pocket|kids (default glass)",
+    )
+    setup_p.add_argument("--backend", default="", help="Override llm.backend (ollama|xai|anthropic)")
     setup_p.add_argument("--model", default="", help="llm.model (and pull target)")
     setup_p.add_argument("--base-url", default="", help="ollama OpenAI-compat base URL")
-    setup_p.add_argument("--pull", action="store_true", help="Pull Ollama model after writing config")
+    setup_p.add_argument("--pull", action="store_true", help="Pull Ollama model after profile write")
+    setup_p.add_argument("--sync-provider", default="", choices=["", "none", "lan", "cloud"])
+    setup_p.add_argument("--sync-url", default="", help="sync.endpoint for lan|cloud")
     setup_p.add_argument("--no-doctor", action="store_true", help="Skip doctor at end of setup")
+
+    sd = setup_sub.add_parser("device", help="Apply device profile headspaces + model defaults")
+    sd.add_argument(
+        "--profile",
+        required=True,
+        choices=["glass", "desk", "keep", "pocket", "kids"],
+    )
+    sd.add_argument(
+        "--only-shipped",
+        action="store_true",
+        help="Force enable only builtins shipped in this monorepo",
+    )
+    sd.add_argument(
+        "--portable",
+        action="store_true",
+        help="Write full profile intent even if organs missing here (keep/pocket/kids)",
+    )
+    sd.add_argument("--ami-home", default="")
 
     sp = setup_sub.add_parser("provider", help="Set llm/stt in ami_config.yaml")
     sp.add_argument("--backend", required=True, choices=["ollama", "xai", "anthropic"])
@@ -725,6 +919,12 @@ def build_parser() -> argparse.ArgumentParser:
     smp = sm_sub.add_parser("pull", help="Download model into Ollama (or HTTP /api/pull)")
     smp.add_argument("name", nargs="?", default="", help="Model name (default: config llm.model)")
     smp.add_argument("--ami-home", default="")
+
+    ss = setup_sub.add_parser("sync", help="Process B: multi-device headspace sync provider")
+    ss.add_argument("--provider", required=True, choices=["none", "lan", "cloud"])
+    ss.add_argument("--url", default="", help="sync.endpoint (required for cloud)")
+    ss.add_argument("--token-env", default="", help="Env key name for bearer (default AMI_SYNC_TOKEN)")
+    ss.add_argument("--ami-home", default="")
 
     plug = sub.add_parser("plugin", help="Third-party + enabled_headspaces")
     plug_sub = plug.add_subparsers(dest="plugin_cmd", required=True)
@@ -793,6 +993,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.cmd == "setup":
         home = Path(args.ami_home) if getattr(args, "ami_home", "") else None
         setup_cmd = getattr(args, "setup_cmd", None)
+        if setup_cmd == "device":
+            only = True if getattr(args, "only_shipped", False) else None
+            if getattr(args, "portable", False):
+                only = False
+            return cmd_setup_device(
+                profile=str(args.profile),
+                ami_home=home,
+                only_shipped=only,
+            )
+        if setup_cmd == "sync":
+            return cmd_setup_sync(
+                provider=str(args.provider),
+                url=str(getattr(args, "url", "") or "") or None,
+                token_env=str(getattr(args, "token_env", "") or "") or None,
+                ami_home=home,
+            )
         if setup_cmd == "provider":
             return cmd_setup_provider(
                 backend=str(args.backend),
@@ -809,7 +1025,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return cmd_setup_models_list(ami_home=mhome)
             if args.models_cmd == "pull":
                 return cmd_setup_models_pull(str(args.name or ""), ami_home=mhome)
-        # bare setup
+        # bare setup — standard Process A
         return cmd_setup(
             ami_home=home,
             force_config=bool(getattr(args, "force_config", False)),
@@ -819,6 +1035,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             base_url=str(getattr(args, "base_url", "") or "") or None,
             pull=bool(getattr(args, "pull", False)),
             doctor_after=not bool(getattr(args, "no_doctor", False)),
+            profile=str(getattr(args, "profile", "") or "") or None,
+            sync_provider=str(getattr(args, "sync_provider", "") or "") or None,
+            sync_url=str(getattr(args, "sync_url", "") or "") or None,
         )
     if args.cmd == "run":
         return cmd_run(use_release=bool(getattr(args, "release", False)))

@@ -54,6 +54,36 @@ neighbors:
   mesh_port: 4177
   # internet_directory_url: https://neighbors.example/v1   # optional subscription / Stronghold
 
+# --- Device profile (standard setup: ami setup --profile glass) ---
+# Profiles: glass | desk | keep | pocket | kids
+# glass/desk enable only shipped builtins on this monorepo; keep/pocket/kids
+# write portable intent lists for sibling SKUs (AMI-Stronghold / mobile-ami / AMI-Kids).
+device:
+  profile: glass
+  planned_headspaces:
+    - corespace
+    - markdown
+    - neighbors
+    - keeper
+    - hearth
+    - teacher
+
+# --- Headspace sync (Process B: multi-device link) ---
+# provider: none | lan | cloud
+# none  = standalone device (default glass day-0)
+# lan   = household keep / directory on LAN (sync.endpoint)
+# cloud = hosted headspace sync provider (requires URL + AMI_SYNC_TOKEN in .env)
+# This is the standard contract sibling repos must implement against.
+sync:
+  provider: none
+  endpoint: ""
+  token_env: AMI_SYNC_TOKEN
+  scope:
+    - headspaces
+    - skills
+    - markdown
+    - hearth
+
 logging:
   stdout: True
   directory: logs

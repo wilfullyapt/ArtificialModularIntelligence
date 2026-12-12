@@ -17,7 +17,7 @@
 | Hardware notes | [ASSEMBLY.md](ASSEMBLY.md) · [I2S audio HAT brief](docs/hardware/PCB_BRIEF_I2S_AUDIO.md) |
 | CI | `.github/workflows/headless.yml` (unit tests, no GUI/audio) |
 
-**Related products:** [mobile-ami](https://github.com/wilfullyapt/mobile-ami) (handheld); **Stronghold** (household infra / optional neighbor directory). Hermes doorway (narthex) is a separate path.
+**Related products:** [EXPERIENCE.md](EXPERIENCE.md) (organ BOM) · [mobile-ami](https://github.com/wilfullyapt/mobile-ami) · [AMI-Stronghold](https://github.com/wilfullyapt/AMI-Stronghold) · [AMI-Kids](https://github.com/wilfullyapt/AMI-Kids). Hermes doorway (narthex) is a separate path.
 
 ## Dev quickstart
 

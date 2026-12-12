@@ -4,20 +4,94 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+**Product form:** Magic Mirror / Google Home / Alexa–class **wall glass** (standalone day-0).  
+**Family:** [EXPERIENCE.md](EXPERIENCE.md) · [mobile-ami](https://github.com/wilfullyapt/mobile-ami) · [AMI-Stronghold](https://github.com/wilfullyapt/AMI-Stronghold) · [AMI-Kids](https://github.com/wilfullyapt/AMI-Kids)  
+Hermes doorway (narthex) is a separate path.
+
+---
+
+## Device setup (native CLI) — start here
+
+Setup is the **native operator CLI** (`ami` → `ami.cli:main`).  
+**Shared family contract:** [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md)  
+**Full operator map:** [docs/SETUP.md](docs/SETUP.md)
+
+### Config SoR
+
+| Path | Role |
+|------|------|
+| **`~/.ami/ami_config.yaml`** | Live device config (or `$AMI_HOME/ami_config.yaml`) |
+| `config_template.yaml` (repo) | Seed only — copied once by setup |
+| **`~/.ami/.env`** | Secrets (never printed by CLI) |
+| `~/.ami/data/<headspace>/` | Per-organ filespace |
+| Ollama library | LLM weights when `llm.backend: ollama` |
+
+### Process A — first boot (headspaces + models)
+
+After code is on the device (clone / install / `rpi_install.sh`):
+
+```bash
+# Python 3.11 — install package so `ami` is on PATH
+pip install -e .          # or: uv sync
+# optional voice STT:
+# pip install -e '.[stt]'
+
+ami setup --profile glass --pull
+ami doctor
+ami run
+```
+
+Same commands via module form: `python -m ami.cli setup …`
+
+That writes **glass** headspaces (`corespace`, `markdown`, `neighbors`), model defaults, optional Ollama pull, and runs the health gate.
+
+**Profiles:** `glass` · `desk` · `keep` · `pocket` · `kids`  
+(`keep` / `pocket` / `kids` are portable intent for sibling SKUs.)
+
+### Process B — link devices (headspace sync)
+
+```bash
+ami setup sync --provider none
+# household keep on LAN:
+ami setup sync --provider lan --url http://KEEP_IP:4179/v1
+# hosted / cloud headspace sync:
+ami setup sync --provider cloud --url https://sync.example.com/v1
+# then set AMI_SYNC_TOKEN=… in ~/.ami/.env  (CLI never prints secrets)
+ami doctor
+```
+
+### Setup CLI map
+
+```bash
+ami setup --profile glass --pull     # full Process A
+ami setup device --profile glass     # headspaces + model defaults only
+ami setup models list
+ami setup models pull llama3.2:1b
+ami setup provider --backend ollama --model llama3.2:1b --pull
+ami setup sync --provider none|lan|cloud
+ami doctor                           # READY / NOT READY
+ami doctor --no-probe
+ami run                              # full glass appliance
+ami-kiosk                            # alias → ami.main (glass processes)
+```
+
+---
+
 ## What works today (code truth)
 
 | Area | Status |
 |------|--------|
-| Builtin headspaces | `corespace`, `markdown`, `neighbors` (default enabled); `media`/`company` present |
-| Peer routing | `ask_headspace` / `do_headspace` / `call_headspace_tool` + turn receipts |
+| Device setup | Native `ami setup` / `doctor` — profiles, models, sync provider |
+| Builtin headspaces | `corespace`, `markdown`, `neighbors` (glass default); `media`/`company` present |
+| Peer routing | System-1 + `delegate_headspace_task` / ask/do/call + turn receipts |
 | Skills | Per-headspace `~/.ami/data/<hs>/skills/` (markdown); draft/promote |
-| Speak | `routing.speak: auto\|thin\|llm` (thin avoids a second LLM when possible) |
+| Speak | `routing.speak: auto\|thin\|llm` |
 | Inference | `llm.backend: ollama \| xai \| anthropic` |
-| STT | `stt.backend: local` (faster-whisper, optional dep) or `google` |
-| Hardware notes | [ASSEMBLY.md](ASSEMBLY.md) · [I2S audio HAT brief](docs/hardware/PCB_BRIEF_I2S_AUDIO.md) |
-| CI | `.github/workflows/headless.yml` (unit tests, no GUI/audio) |
+| STT | `stt.backend: local` (faster-whisper extra) or `google` |
+| Hardware | [ASSEMBLY.md](ASSEMBLY.md) · [I2S HAT brief](docs/hardware/PCB_BRIEF_I2S_AUDIO.md) |
+| CI | `.github/workflows/headless.yml` |
 
-**Related products:** [EXPERIENCE.md](EXPERIENCE.md) (organ BOM) · [mobile-ami](https://github.com/wilfullyapt/mobile-ami) · [AMI-Stronghold](https://github.com/wilfullyapt/AMI-Stronghold) · [AMI-Kids](https://github.com/wilfullyapt/AMI-Kids). Hermes doorway (narthex) is a separate path.
+---
 
 ## Dev quickstart
 
@@ -25,81 +99,90 @@
 git clone https://github.com/wilfullyapt/ArtificialModularIntelligence.git
 cd ArtificialModularIntelligence
 # Python 3.11
-uv sync   # or: pip install -e .  (GUI/audio deps are heavy)
+uv sync   # or: pip install -e .
 
 # Headless unit tests
 PYTHONPATH=. pytest tests/unit -q
 
-# Full appliance (needs display + mic for real use)
-make dev
-# optional process subset:
-make dev ARGS='--ai --gui'
-make idev ARGS='--ai --debug'   # interactive
+# Device config + health (no glass required)
+ami setup --profile glass --no-doctor
+ami doctor --no-probe
+
+# Full appliance (needs display + mic)
+ami run
+# or: make dev
 ```
 
 Entry points:
 
-- `python -m ami.main` — full three-process run (AI + Flask + GUI)
+- **`ami`** — operator CLI (setup, doctor, plugin, release, run)
+- **`ami-kiosk` / `python -m ami.main`** — full three-process glass
 - `python -m ami.dev` — dev runner with `--ai/--gui/--server/--debug`
-- `python -m ami.cli …` — operator CLI (plugin enable list, doctor, run)
 
-## Operator CLI (Python)
+### More operator commands
 
 ```bash
-python -m ami.cli doctor
-python -m ami.cli plugin list
-python -m ami.cli plugin enable neighbors
-python -m ami.cli plugin install user/repo@v1.0.0 --enable
-python -m ami.cli plugin validate ./my-plugin
-python -m ami.cli release install v0.2.0
-python -m ami.cli release activate v0.2.0
-python -m ami.cli release rollback
-python -m ami.cli run
+ami plugin list
+ami plugin enable neighbors
+ami plugin install user/repo@v1.0.0 --enable
+ami plugin validate ./my-plugin
+ami release install v0.2.0
+ami release activate v0.2.0
+ami release rollback
+ami secrets check
+ami systemd install
+ami directory serve
 ```
 
-Config SoR: `~/.ami/ami_config.yaml` → `enabled_headspaces: [ … ]`  
-Data: `~/.ami/data/<headspace>/` · Plugins: `~/.ami/plugins/` · Releases: `~/.ami/releases/` · Receipts: `~/.ami/conversations/`
+Optional C launcher (`make cli`) can wrap the same surface; **prefer Python `ami` for setup**.
 
-### C binary CLI (`make cli`)
-
-Optional launcher under `cli/`. Plugin list/enable/disable delegates to `python -m ami.cli`. Prefer the Python CLI for install/release.
+---
 
 ## Third-party headspaces
 
-1. Prefer `python -m ami.cli plugin install <user/repo|url|path>@<tag> [--enable]`
-2. Or place a package under `~/.ami/plugins/<id>/` with `plugin.toml` (see `docs/plugin.toml.example`) + `__init__.py` exporting `Headspace`
-3. Registry still expects a **git tag** on third-party dirs (install creates one)
+1. `ami plugin install <user/repo|url|path>@<tag> [--enable]`
+2. Or place a package under `~/.ami/plugins/<id>/` with `plugin.toml` + `__init__.py` exporting `Headspace`
+3. Registry expects a **git tag** on third-party dirs (install creates one)
 4. Restart AMI after enable
+
+Authoring: [docs/HEADSPACE_PLUGIN.md](docs/HEADSPACE_PLUGIN.md) · template `templates/headspace/` · public [ami-headspace-template](https://github.com/wilfullyapt/ami-headspace-template)
+
+---
 
 ## Layout
 
 ```text
 ~/.ami/
-  ami_config.yaml
+  ami_config.yaml          # device SoR
+  .env                     # secrets (presence-only in doctor)
   plugins/                 # third-party headspaces
   releases/                # CURRENT, PREVIOUS, <tag>/
   data/<headspace>/        # filespace + skills/
   conversations/           # turn receipts
+  resources/models/        # local cache (not Ollama weights)
 ami/
   builtin/                 # corespace, markdown, neighbors, …
   builtin/old/             # attic — not loaded
+  day0/                    # bootstrap, device profiles, provider setup
   lifecycle/               # plugin contract, install, release plane
   headspace/               # Primitive, hub, skills
-  ai/                      # Brain, Listener, speak
-  cli.py                   # operator CLI
+  ai/                      # Brain, Listener, System-1, speak
+  cli.py                   # native operator CLI
 ```
 
-## First boot
+---
 
-Operator map: **[docs/SETUP.md](docs/SETUP.md)** (setup → install → initial run).
+## Docs
 
-## Roadmap (active)
+| Doc | What |
+|-----|------|
+| [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md) | **Shared** Process A/B + config keys (family SoR) |
+| [docs/SETUP.md](docs/SETUP.md) | Full install / first run |
+| [docs/APPLIANCE_SPINE.md](docs/APPLIANCE_SPINE.md) | Lifecycle roadmap (A–E, P0, S1, Ops) |
+| [docs/NEIGHBORS_CONTRACT.md](docs/NEIGHBORS_CONTRACT.md) | Mesh + directory |
+| [EXPERIENCE.md](EXPERIENCE.md) | Organ BOM per SKU |
 
-See **`docs/APPLIANCE_SPINE.md`**: hygiene → plugin/release lifecycle with rollback → cheaper agent path → Pi appliance → **ecosystem** (headspace template, Stronghold directory, mobile mesh).
-
-- Plugin authoring: `docs/HEADSPACE_PLUGIN.md` · template `templates/headspace/` · public `wilfullyapt/ami-headspace-template`
-- Neighbors contract: `docs/NEIGHBORS_CONTRACT.md`
-- Directory host: `python -m ami.cli directory serve`
+---
 
 ## Inspired by
 

@@ -12,70 +12,45 @@ Hermes doorway (narthex) is a separate path.
 
 ## Device setup (native CLI) — start here
 
-Setup is the **native operator CLI** (`ami` → `ami.cli:main`).  
-**Shared family contract:** [docs/DEVICE_SETUP.md](docs/DEVICE_SETUP.md)  
-**Full operator map:** [docs/SETUP.md](docs/SETUP.md)
+**Two layers** (see [docs/INSTALL_VS_CONFIG.md](docs/INSTALL_VS_CONFIG.md) · [docs/HEADSPACES.md](docs/HEADSPACES.md)):
+
+| Layer | Command | sudo? | Writes |
+|-------|---------|-------|--------|
+| **Install** | `ami install` / `rpi_install.sh` | apt only | code + system deps |
+| **Config** | **`ami config`** (`setup` = alias) | **never** | `~/.ami/config.yaml` + `.env` |
 
 ### Config SoR
 
 | Path | Role |
 |------|------|
-| **`~/.ami/ami_config.yaml`** | Live device config (or `$AMI_HOME/ami_config.yaml`) |
-| `config_template.yaml` (repo) | Seed only — copied once by setup |
-| **`~/.ami/.env`** | Secrets (never printed by CLI) |
-| `~/.ami/data/<headspace>/` | Per-organ filespace |
-| Ollama library | LLM weights when `llm.backend: ollama` |
+| **`~/.ami/config.yaml`** | Live device config (legacy `ami_config.yaml` still read) |
+| **`~/.ami/.env`** | Secrets only (API keys — never printed) |
+| `~/.ami/data/<headspace>/` | Headspace filespace |
+| `config.yaml` in repo | Template seed |
 
-### Process A — first boot (headspaces + models)
-
-After code is on the device (clone / install / `rpi_install.sh`):
+### First boot (glass production)
 
 ```bash
-# Python 3.11 — install package so `ami` is on PATH
-pip install -e .          # or: uv sync
-# optional voice STT:
-# pip install -e '.[stt]'
+# Layer 1 — install (may sudo apt)
+AMI_BRANCH=prod bash rpi_install.sh
+# or: ami install --branch prod
 
-ami setup --profile glass --pull
+# Layer 2 — config (NO sudo)
+ami config --profile glass
+ami config provider --backend xai --open-console --api-key '…'
 ami doctor
 ami run
 ```
 
-Same commands via module form: `python -m ami.cli setup …`
-
-That writes **glass** headspaces (`corespace`, `markdown`, `neighbors`), model defaults, optional Ollama pull, and runs the health gate.
-
-**Profiles:** `glass` · `desk` · `keep` · `pocket` · `kids`  
-(`keep` / `pocket` / `kids` are portable intent for sibling SKUs.)
-
-### Process B — link devices (headspace sync)
+Glass defaults: headspaces `corespace` + `markdown` + `neighbors`; LLM **xAI** `grok-2-latest`.
 
 ```bash
-ami setup sync --provider none
-# household keep on LAN:
-ami setup sync --provider lan --url http://KEEP_IP:4179/v1
-# hosted / cloud headspace sync:
-ami setup sync --provider cloud --url https://sync.example.com/v1
-# then set AMI_SYNC_TOKEN=… in ~/.ami/.env  (CLI never prints secrets)
+ami config show
+ami config device --profile glass
+ami config provider --backend xai|openai|anthropic|ollama
+ami config sync --provider none|lan|cloud
 ami doctor
 ```
-
-### Setup CLI map
-
-```bash
-ami setup --profile glass --pull     # full Process A
-ami setup device --profile glass     # headspaces + model defaults only
-ami setup models list
-ami setup models pull llama3.2:1b
-ami setup provider --backend ollama --model llama3.2:1b --pull
-ami setup sync --provider none|lan|cloud
-ami doctor                           # READY / NOT READY
-ami doctor --no-probe
-ami run                              # full glass appliance
-ami-kiosk                            # alias → ami.main (glass processes)
-```
-
----
 
 ## What works today (code truth)
 

@@ -1,0 +1,123 @@
+######################################################################
+# Configuration file for Artificial Modular Intelligence (AMI)
+#   User-configurable settings (copied to ~/.ami/config.yaml by `ami config`)
+#   No sudo. Secrets stay in ~/.ami/.env
+
+# Timezone; see pytz timezone names
+timezone: America/Los_Angeles
+
+# Listening: gap after speech ends before digest (seconds)
+listening_patience: 2
+
+# Listening: cancel interaction after this many seconds
+listening_timeout: 30
+
+# Minimum mic amplitude treated as speech
+min_silence_threshold: 4000
+
+# Detection threshold for openWakeWord (0-1)
+detection_threshold: 0.3
+
+# Server Host / Port (Flask blueprints)
+host: 0.0.0.0
+port: 5000
+
+# Flask/Gunicorn (kiosk defaults — keep workers low on Pi)
+server:
+  workers: 1
+  threads: 2
+  # if true, gunicorn exit sets IPC stop_flag (stops whole AMI). Default false.
+  kill_ami_on_exit: false
+
+# openWakeWord model name
+# Literal-ish: alexa | hey_mycroft | hey_jarvis | hey_rhasspy
+hot_word: hey_rhasspy
+
+# --- LLM backend ---
+# backend: ollama | xai | anthropic
+# ollama works offline/LAN (Pi local or Stronghold). Cloud needs keys in ~/.ami/.env
+llm:
+  backend: xai
+  model: grok-2-latest
+  # ollama alternative:
+  # backend: ollama
+  # model: llama3.2:1b
+  # ollama_base_url: http://127.0.0.1:11434/v1
+  ollama_base_url: http://127.0.0.1:11434/v1  # used when backend: ollama
+  # agent: auto | native | tao  (auto = native tools if client supports chat_with_tools)
+  agent: auto
+
+# --- Speech-to-text ---
+# backend: local (faster-whisper) | google (legacy cloud)
+stt:
+  backend: local
+  model: tiny
+  device: cpu
+
+# --- Neighbors mesh ---
+neighbors:
+  mesh_port: 4177
+  # internet_directory_url: https://neighbors.example/v1   # optional subscription / Stronghold
+
+# --- Device profile (standard setup: ami setup --profile glass) ---
+# Profiles: glass | desk | keep | pocket | kids
+# glass/desk enable only shipped builtins on this monorepo; keep/pocket/kids
+# write portable intent lists for sibling SKUs (AMI-Stronghold / mobile-ami / AMI-Kids).
+device:
+  profile: glass
+  planned_headspaces:
+    - corespace
+    - markdown
+    - neighbors
+    - keeper
+    - hearth
+    - teacher
+
+# --- Headspace sync (Process B: multi-device link) ---
+# provider: none | lan | cloud
+# none  = standalone device (default glass day-0)
+# lan   = household keep / directory on LAN (sync.endpoint)
+# cloud = hosted headspace sync provider (requires URL + AMI_SYNC_TOKEN in .env)
+# This is the standard contract sibling repos must implement against.
+sync:
+  provider: none
+  endpoint: ""
+  token_env: AMI_SYNC_TOKEN
+  scope:
+    - headspaces
+    - skills
+    - markdown
+    - hearth
+
+logging:
+  stdout: True
+  directory: logs
+  # DEBUG | INFO | WARNING | ERROR | CRITICAL
+  level: WARNING
+
+# Enabled Headspaces (builtin package names under ami/builtin/)
+# Full mesh load + tools + GUI/blueprint
+enabled_headspaces:
+  - corespace
+  - markdown
+  - neighbors
+
+# Human front doors (subset of enabled). Non-entry peers only via delegate_headspace_task
+# unless System-1 high-conf direct tool (Wil lock B).
+entry_headspaces:
+  - corespace
+  # - markdown   # optional: lists/notes as a front door
+
+# Brain routing / delegation
+routing:
+  # system1 | corespace_prefer | corespace_first | auto
+  # system1 = pure L0/L1 router + high-conf tool short-circuit; no router model download
+  entry: system1
+  max_delegate_depth: 4
+  max_steps: 24
+  # speak: auto | thin | llm  (auto = thin when short clear observation; else LLM)
+  speak: auto
+  system1:
+    mode: rules            # rules | hybrid | model (model reserved; v1 = rules L0/L1)
+    confidence_direct: 0.75  # >= → tool RPC + thin speak (may bypass entry set)
+    confidence_enter: 0.45   # >= → enter that headspace agent; else default entry

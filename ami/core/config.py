@@ -13,14 +13,22 @@ from watchdog.events import FileSystemEventHandler
 HEADSPACE_DIR_NAME = "headspaces"
 
 def home_ami_dir() -> Path:
-    """ This is the device specific directory for AMI files; Config, Plugins, Env Variables, Headspace Data, Logs """
-    p = Path.home() / ".ami"
+    """Device home: $AMI_HOME or ~/.ami — Config, Plugins, Env, Headspace Data, Logs."""
+    import os
+
+    env = os.environ.get("AMI_HOME", "").strip()
+    if env:
+        p = Path(env).expanduser()
+    else:
+        p = Path.home() / ".ami"
     p.mkdir(parents=True, exist_ok=True)
     return p
 
 def get_config_filepath() -> Path:
-    """The config filepath is hardcoded relative to this file"""
-    return home_ami_dir() / "ami_config.yaml"
+    """Live device config: prefer ~/.ami/config.yaml (legacy ami_config.yaml still read)."""
+    from ami.day0.paths import resolve_config_path
+
+    return resolve_config_path(home_ami_dir())
 
 class ConfigFileHandler(FileSystemEventHandler):
     """Handles file system events for the config file"""
@@ -162,10 +170,8 @@ class Config:
 
     @cached_property
     def data_dir(self) -> Path:
-        """ This is the device specific directory for AMI files; Config, Plugins, Env Variables, Headspace Data, Logs """
-        p = Path.home() / ".ami"
-        p.mkdir(parents=True, exist_ok=True)
-        return p
+        """Device home (~/.ami or $AMI_HOME)."""
+        return home_ami_dir()
 
     @cached_property
     def convos_dir(self) -> Path:
@@ -175,14 +181,14 @@ class Config:
 
     @cached_property
     def headspace_data_dir(self) -> Path:
-        """ Any files created/used by the headspace are stored here: ~/.ami/data/{headspace_name} """
+        """Any files created/used by the headspace: ~/.ami/data/{headspace_name}"""
         p = self.data_dir / "data"
         p.mkdir(parents=True, exist_ok=True)
         return p
 
     @cached_property
     def plugins_dir(self) -> Path:
-        """ This is where the 3rd party plugins are downloaded and stored """
+        """Third-party plugins download/store."""
         p = self.data_dir / "plugins"
         p.mkdir(parents=True, exist_ok=True)
         return p
@@ -193,26 +199,29 @@ class Config:
         p = self.data_dir / "releases"
         p.mkdir(parents=True, exist_ok=True)
         return p
-    
+
     @cached_property
     def environment_file(self) -> Path:
-        """ Return the location of the expected .env file """
+        """Location of the expected .env file."""
         return self.data_dir / ".env"
 
     @cached_property
     def oww_models_dir(self) -> Path:
-        """ Get the path for OWW models, create the directory if it doesn't exist """
+        """Path for OWW models; create directory if missing."""
         models_dir = self.data_dir / "resources" / "models"
         models_dir.mkdir(parents=True, exist_ok=True)
         return models_dir
 
     @cached_property
     def ami_config_filepath(self) -> Path:
-        """ This is the config file for the AMI system saved locally """
-        config_filepath = self.data_dir / "ami_config.yaml"
-        if config_filepath.exists() is False:
-            shutil.copy(self.repo_root / "config_template.yaml", config_filepath)
-        return config_filepath
+        """Live config (prefer config.yaml; seed from template if missing)."""
+        path = get_config_filepath()
+        if not path.exists():
+            from ami.day0.paths import find_repo_template
+
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(find_repo_template(self.repo_root), path)
+        return path
 
     @property
     def plugin_metadata_filepath(self) -> Path:

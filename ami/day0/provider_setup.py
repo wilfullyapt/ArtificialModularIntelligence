@@ -17,37 +17,39 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 
-SUPPORTED_LLM_BACKENDS = ("ollama", "xai", "anthropic")
+SUPPORTED_LLM_BACKENDS = ("ollama", "xai", "anthropic", "openai")
 SUPPORTED_STT_BACKENDS = ("local", "google")
 
 # Default Ollama OpenAI-compat base; native API is host without /v1
 DEFAULT_OLLAMA_OPENAI = "http://127.0.0.1:11434/v1"
 DEFAULT_OLLAMA_MODEL = "llama3.2:1b"
 DEFAULT_STT_MODEL = "tiny"
+# Glass production default cloud model (xAI)
+DEFAULT_XAI_MODEL = "grok-2-latest"
 
 CLOUD_KEY_BY_BACKEND = {
     "xai": "XAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
 }
 
 
 def ami_home_from_env(override: Optional[Path] = None) -> Path:
-    if override is not None:
-        return Path(override)
-    import os
+    from ami.day0.paths import ami_home
 
-    env = os.environ.get("AMI_HOME", "").strip()
-    if env:
-        return Path(env).expanduser()
-    return Path.home() / ".ami"
+    return ami_home(override)
 
 
 def config_path_for(ami_home: Path) -> Path:
-    return Path(ami_home) / "ami_config.yaml"
+    from ami.day0.paths import config_path_for as _cpf
+
+    return _cpf(ami_home)
 
 
 def env_path_for(ami_home: Path) -> Path:
-    return Path(ami_home) / ".env"
+    from ami.day0.paths import env_path_for as _epf
+
+    return _epf(ami_home)
 
 
 def models_dir_for(ami_home: Path) -> Path:
@@ -330,7 +332,7 @@ def diagnose_provider(
                 report.items.append(item)
         else:
             report.add("ollama", True, f"probe skipped; base={ollama_native_base(base)}", critical=False)
-    elif backend in ("xai", "anthropic"):
+    elif backend in ("xai", "anthropic", "openai"):
         for item in check_cloud_backend(backend, env_p):
             report.items.append(item)
     else:

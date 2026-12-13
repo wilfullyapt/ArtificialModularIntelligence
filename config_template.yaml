@@ -1,6 +1,7 @@
 ######################################################################
 # Configuration file for Artificial Modular Intelligence (AMI)
-#   User-configurable settings (copied to ~/.ami/ami_config.yaml)
+#   User-configurable settings (copied to ~/.ami/config.yaml by `ami config`)
+#   No sudo. Secrets stay in ~/.ami/.env
 
 # Timezone; see pytz timezone names
 timezone: America/Los_Angeles
@@ -36,9 +37,13 @@ hot_word: hey_rhasspy
 # backend: ollama | xai | anthropic
 # ollama works offline/LAN (Pi local or Stronghold). Cloud needs keys in ~/.ami/.env
 llm:
-  backend: ollama
-  model: llama3.2:1b
-  ollama_base_url: http://127.0.0.1:11434/v1
+  backend: xai
+  model: grok-2-latest
+  # ollama alternative:
+  # backend: ollama
+  # model: llama3.2:1b
+  # ollama_base_url: http://127.0.0.1:11434/v1
+  ollama_base_url: http://127.0.0.1:11434/v1  # used when backend: ollama
   # agent: auto | native | tao  (auto = native tools if client supports chat_with_tools)
   agent: auto
 

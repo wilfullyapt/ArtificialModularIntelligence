@@ -58,7 +58,7 @@ class DeviceProfile:
 DEVICE_PROFILES: Dict[str, DeviceProfile] = {
     "glass": DeviceProfile(
         id="glass",
-        description="Magic Mirror / Alexa-competitor wall glass (AMI monorepo)",
+        description="Magic Mirror / Alexa-competitor wall glass (AMI monorepo production default)",
         enabled_headspaces=("corespace", "markdown", "neighbors"),
         entry_headspaces=("corespace",),
         planned_headspaces=(
@@ -69,7 +69,9 @@ DEVICE_PROFILES: Dict[str, DeviceProfile] = {
             "hearth",
             "teacher",
         ),
-        llm_model="llama3.2:1b",
+        # Glass production: cloud xAI by default (API key via ami config provider)
+        llm_backend="xai",
+        llm_model="grok-2-latest",
         stt_model="tiny",
         default_sync_provider="none",
     ),

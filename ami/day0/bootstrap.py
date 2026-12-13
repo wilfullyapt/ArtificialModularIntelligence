@@ -8,17 +8,18 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 ENV_TEMPLATE = """# AMI secrets — local only. Never commit this file.
-# Presence is enough for `ami secrets check`; values are never printed.
+# Presence is enough for `ami secrets check` / `ami doctor`; values are never printed.
+# Written by: ami config provider (no sudo)
 
-# Cloud LLM (use the backend you set in ami_config.yaml)
+# Cloud LLM API keys (provider console OAuth → create key → paste here or via CLI)
 # XAI_API_KEY=
-# ANTHROPIC_API_KEY=
 # OPENAI_API_KEY=
+# ANTHROPIC_API_KEY=
 
 # Optional internet neighbors directory bearer
 # AMI_NEIGHBORS_TOKEN=
 
-# Household headspace sync (ami setup sync --provider cloud|lan)
+# Household headspace sync (ami config sync --provider cloud|lan)
 # AMI_SYNC_TOKEN=
 """
 
@@ -58,12 +59,32 @@ def ensure_config(
     template_path: Path,
     force: bool = False,
 ) -> Tuple[Path, bool]:
-    """Copy config template if missing (or force). Never deletes existing config unless force."""
-    dest = ami_home / "ami_config.yaml"
-    if dest.is_file() and not force:
-        return dest, False
+    """Copy config template to ~/.ami/config.yaml if missing (or force).
+
+    Migrates legacy ami_config.yaml → config.yaml when only legacy exists.
+    Never deletes secrets. No sudo.
+    """
+    from ami.day0.paths import CONFIG_NAME, LEGACY_CONFIG_NAME, migrate_legacy_config
+
+    ami_home = Path(ami_home)
+    preferred = ami_home / CONFIG_NAME
+    legacy = ami_home / LEGACY_CONFIG_NAME
+
+    if not force:
+        path, migrated = migrate_legacy_config(ami_home)
+        if path.is_file() and path == preferred:
+            return path, migrated
+        if legacy.is_file() and not preferred.is_file():
+            shutil.copy2(legacy, preferred)
+            return preferred, True
+        if preferred.is_file():
+            return preferred, False
+        if legacy.is_file():
+            return legacy, False
+
     if not template_path.is_file():
         raise FileNotFoundError(f"config template missing: {template_path}")
+    dest = preferred
     shutil.copy2(template_path, dest)
     return dest, True
 

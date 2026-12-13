@@ -58,4 +58,5 @@ jobs:
             tests/unit/test_delegate_system1.py \
             tests/unit/test_setup_doctor.py \
             tests/unit/test_device_setup.py \
+            tests/unit/test_install_config_align.py \
             -v --tb=short

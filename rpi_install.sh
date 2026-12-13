@@ -11,7 +11,7 @@ fi
 AMI_REPO_URL="${AMI_REPO_URL:-https://github.com/wilfullyapt/ArtificialModularIntelligence.git}"
 AMI_REPO_DIR="${AMI_REPO_DIR:-$HOME/ArtificialModularIntelligence}"
 # Default craft tip; override with AMI_BRANCH=prod for product tip
-AMI_BRANCH="${AMI_BRANCH:-feat/appliance-spine}"
+AMI_BRANCH="${AMI_BRANCH:-prod}"
 AMI_SKIP_APT="${AMI_SKIP_APT:-0}"
 AMI_WITH_STT="${AMI_WITH_STT:-1}"
 AMI_INSTALL_SYSTEMD="${AMI_INSTALL_SYSTEMD:-1}"
@@ -112,9 +112,10 @@ fi
 log ""
 log "=== AMI install complete ==="
 log "  repo:    $AMI_REPO_DIR @ $AMI_BRANCH"
-log "  config:  ~/.ami/ami_config.yaml"
+log "  config:  ~/.ami/config.yaml"
 log "  secrets: ~/.ami/.env  (edit keys; never commit)"
-log "  doctor:  ami doctor"
+log "  config:  ami config --profile glass   # no sudo
+log "  doctor:  ami doctor""
 log "  run:     ami run"
 log "  audio:   I2S HAT-style custom PCB (ALSA default until board lands)"
 log "  ~/.ami was NOT deleted."

@@ -87,7 +87,9 @@ def _repo_root() -> Path:
 
 
 def _template_path() -> Path:
-    return _repo_root() / "config_template.yaml"
+    from ami.day0.paths import find_repo_template
+
+    return find_repo_template(_repo_root())
 
 
 def cmd_plugin_list(*, config_path: Optional[Path] = None) -> int:
@@ -460,40 +462,60 @@ def cmd_setup_provider(
     stt_model: Optional[str] = None,
     pull: bool = False,
     ami_home: Optional[Path] = None,
+    open_console: bool = False,
+    api_key: Optional[str] = None,
 ) -> int:
-    """Write llm/stt into config SoR; optional Ollama pull."""
+    """Write llm/stt into config.yaml; optional API key to .env; optional Ollama pull. No sudo."""
     from ami.day0.provider_setup import (
         DEFAULT_OLLAMA_MODEL,
         apply_llm_provider,
         apply_stt,
         pull_ollama_model,
     )
+    from ami.day0.providers import get_provider, open_provider_console, write_env_key
 
-    # Ensure home + config exist first
     cmd_setup_bootstrap(ami_home=ami_home)
     home = _resolve_ami_home(ami_home)
     path = _config_path(home)
     data = _load_raw_config(path)
     try:
-        apply_llm_provider(data, backend=backend, model=model, base_url=base_url)
+        spec = get_provider(backend)
+        apply_llm_provider(
+            data,
+            backend=backend,
+            model=model or spec.default_model,
+            base_url=base_url,
+        )
         if stt_backend or stt_model:
             apply_stt(data, backend=stt_backend, model=stt_model)
         else:
-            apply_stt(data)  # ensure stt block exists
+            apply_stt(data)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     _save_raw_config(path, data)
     llm = data.get("llm") or {}
     stt = data.get("stt") or {}
-    print("AMI setup provider")
+    print("AMI config provider")
     print(f"  wrote:    {path}")
     print(f"  llm:      backend={llm.get('backend')} model={llm.get('model')}")
     if llm.get("backend") == "ollama":
         print(f"  ollama:   {llm.get('ollama_base_url')}")
     print(f"  stt:      backend={stt.get('backend')} model={stt.get('model')}")
-    if llm.get("backend") in ("xai", "anthropic"):
-        print("  secrets:  put API key in ~/.ami/.env (ami secrets check) — values never printed")
+
+    if open_console:
+        url = open_provider_console(backend)
+        print(f"  console:  {url}  (browser OAuth/login → create API key)")
+
+    if api_key and spec.env_key:
+        write_env_key(home / ".env", spec.env_key, api_key)
+        print(f"  secrets:  {spec.env_key} set in .env (value not shown)")
+    elif llm.get("backend") in ("xai", "anthropic", "openai"):
+        print(
+            f"  secrets:  put {spec.env_key} in ~/.ami/.env "
+            f"or: ami config provider --backend {backend} --api-key '…'"
+        )
+        print(f"  notes:    {spec.notes}")
 
     if pull:
         if str(llm.get("backend")) != "ollama":
@@ -505,6 +527,51 @@ def cmd_setup_provider(
         print(f"  pull:     {'ok' if ok else 'FAIL'} — {msg}")
         return 0 if ok else 1
     return 0
+
+
+def cmd_install(*, skip_apt: bool = False, branch: str = "prod", with_stt: bool = True) -> int:
+    """
+    Layer 1 — Install (may use sudo for apt only).
+
+    Invokes repo rpi_install.sh / install path. Does NOT write AMI config.
+    After install: run `ami config` (no sudo).
+    """
+    script = _repo_root() / "rpi_install.sh"
+    if not script.is_file():
+        print(f"error: missing {script}", file=sys.stderr)
+        return 2
+    env = os.environ.copy()
+    env["AMI_BRANCH"] = branch or "prod"
+    env["AMI_REQUIRE_PI"] = env.get("AMI_REQUIRE_PI", "0")  # allow non-Pi desk install via CLI
+    if skip_apt:
+        env["AMI_SKIP_APT"] = "1"
+    env["AMI_WITH_STT"] = "1" if with_stt else "0"
+    print("AMI install (Layer 1 — system deps may need sudo apt)")
+    print(f"  script:  {script}")
+    print(f"  branch:  {env['AMI_BRANCH']}")
+    print("  next:    ami config --profile glass   # no sudo — providers + headspaces")
+    return subprocess.call(["bash", str(script)], env=env)
+
+
+def cmd_config_show(*, ami_home: Optional[Path] = None) -> int:
+    """Show active config path + headspace/provider summary (no secrets)."""
+    home = _resolve_ami_home(ami_home)
+    path = _config_path(home)
+    data = _load_raw_config(path)
+    llm = data.get("llm") or {}
+    device = data.get("device") or {}
+    print("AMI config (no sudo)")
+    print(f"  ami_home:  {home}")
+    print(f"  config:    {path} ({'ok' if path.is_file() else 'MISSING'})")
+    print(f"  env:       {home / '.env'}")
+    print(f"  profile:   {device.get('profile') if isinstance(device, dict) else '(unset)'}")
+    print(f"  enabled:   {', '.join(_enabled_list(data)) or '(none)'}")
+    print(f"  entry:     {', '.join(str(x) for x in (data.get('entry_headspaces') or []))}")
+    print(f"  llm:       {llm.get('backend')} / {llm.get('model')}")
+    print(f"  data:      {home / 'data'}/<headspace>/")
+    print(f"  receipts:  {home / 'conversations'}/")
+    print(f"  logs:      {home / 'logs'}/")
+    return 0 if path.is_file() else 1
 
 
 def cmd_setup_models_list(*, ami_home: Optional[Path] = None) -> int:
@@ -861,70 +928,88 @@ def build_parser() -> argparse.ArgumentParser:
         help="Prefer ~/.ami/releases/CURRENT on PYTHONPATH (or set AMI_USE_RELEASE=1)",
     )
 
-    # --- setup (primary day-zero) ---
-    setup_p = sub.add_parser(
+    # --- config (no sudo) primary; setup = alias ---
+    def _add_config_surface(name: str, help_text: str) -> None:
+        cfg_p = sub.add_parser(name, help=help_text)
+        cfg_sub = cfg_p.add_subparsers(dest="setup_cmd", required=False)
+        cfg_p.add_argument("--ami-home", default="", help="Override ~/.ami")
+        cfg_p.add_argument("--force-config", action="store_true")
+        cfg_p.add_argument("--force-env", action="store_true", help="Overwrite .env (DESTROYS keys)")
+        cfg_p.add_argument(
+            "--profile",
+            default="",
+            help="Device profile: glass|desk|keep|pocket|kids (default glass)",
+        )
+        cfg_p.add_argument(
+            "--backend",
+            default="",
+            help="Override llm.backend (xai|openai|anthropic|ollama)",
+        )
+        cfg_p.add_argument("--model", default="", help="llm.model (and ollama pull target)")
+        cfg_p.add_argument("--base-url", default="", help="ollama OpenAI-compat base URL")
+        cfg_p.add_argument("--pull", action="store_true", help="Pull Ollama model after profile write")
+        cfg_p.add_argument("--sync-provider", default="", choices=["", "none", "lan", "cloud"])
+        cfg_p.add_argument("--sync-url", default="", help="sync.endpoint for lan|cloud")
+        cfg_p.add_argument("--no-doctor", action="store_true", help="Skip doctor at end")
+
+        sd = cfg_sub.add_parser("device", help="Apply profile headspaces + model defaults")
+        sd.add_argument("--profile", required=True, choices=["glass", "desk", "keep", "pocket", "kids"])
+        sd.add_argument("--only-shipped", action="store_true")
+        sd.add_argument("--portable", action="store_true")
+        sd.add_argument("--ami-home", default="")
+
+        sp = cfg_sub.add_parser("provider", help="Set llm/stt + optional API key (writes config.yaml + .env)")
+        sp.add_argument("--backend", required=True, choices=["ollama", "xai", "anthropic", "openai"])
+        sp.add_argument("--model", default="")
+        sp.add_argument("--base-url", default="", help="Ollama OpenAI-compat URL (…/v1)")
+        sp.add_argument("--stt-backend", default="", choices=["", "local", "google"])
+        sp.add_argument("--stt-model", default="")
+        sp.add_argument("--pull", action="store_true", help="ollama pull after write")
+        sp.add_argument(
+            "--open-console",
+            action="store_true",
+            help="Open provider console in browser (OAuth/login → create API key)",
+        )
+        sp.add_argument(
+            "--api-key",
+            default="",
+            help="Write provider API key into ~/.ami/.env (never printed back)",
+        )
+        sp.add_argument("--ami-home", default="")
+
+        sm = cfg_sub.add_parser("models", help="List/pull Ollama models")
+        sm_sub = sm.add_subparsers(dest="models_cmd", required=True)
+        sml = sm_sub.add_parser("list")
+        sml.add_argument("--ami-home", default="")
+        smp = sm_sub.add_parser("pull")
+        smp.add_argument("name", nargs="?", default="")
+        smp.add_argument("--ami-home", default="")
+
+        ss = cfg_sub.add_parser("sync", help="Multi-device headspace sync provider")
+        ss.add_argument("--provider", required=True, choices=["none", "lan", "cloud"])
+        ss.add_argument("--url", default="")
+        ss.add_argument("--token-env", default="")
+        ss.add_argument("--ami-home", default="")
+
+        sh = cfg_sub.add_parser("show", help="Show active config paths + headspaces (no secrets)")
+        sh.add_argument("--ami-home", default="")
+
+    _add_config_surface(
+        "config",
+        "AMI device config (NO sudo): profile headspaces + providers → ~/.ami/config.yaml",
+    )
+    _add_config_surface(
         "setup",
-        help="Standard device setup: profile headspaces + models (+ optional sync), then doctor",
+        "Alias of `ami config` (same no-sudo device configuration)",
     )
-    setup_sub = setup_p.add_subparsers(dest="setup_cmd", required=False)
 
-    # bare `ami setup`
-    setup_p.add_argument("--ami-home", default="", help="Override ~/.ami")
-    setup_p.add_argument("--force-config", action="store_true")
-    setup_p.add_argument("--force-env", action="store_true", help="Overwrite .env (DESTROYS keys)")
-    setup_p.add_argument(
-        "--profile",
-        default="",
-        help="Device profile: glass|desk|keep|pocket|kids (default glass)",
+    inst = sub.add_parser(
+        "install",
+        help="Layer 1 system install (may sudo apt via rpi_install.sh). Does NOT write AMI config.",
     )
-    setup_p.add_argument("--backend", default="", help="Override llm.backend (ollama|xai|anthropic)")
-    setup_p.add_argument("--model", default="", help="llm.model (and pull target)")
-    setup_p.add_argument("--base-url", default="", help="ollama OpenAI-compat base URL")
-    setup_p.add_argument("--pull", action="store_true", help="Pull Ollama model after profile write")
-    setup_p.add_argument("--sync-provider", default="", choices=["", "none", "lan", "cloud"])
-    setup_p.add_argument("--sync-url", default="", help="sync.endpoint for lan|cloud")
-    setup_p.add_argument("--no-doctor", action="store_true", help="Skip doctor at end of setup")
-
-    sd = setup_sub.add_parser("device", help="Apply device profile headspaces + model defaults")
-    sd.add_argument(
-        "--profile",
-        required=True,
-        choices=["glass", "desk", "keep", "pocket", "kids"],
-    )
-    sd.add_argument(
-        "--only-shipped",
-        action="store_true",
-        help="Force enable only builtins shipped in this monorepo",
-    )
-    sd.add_argument(
-        "--portable",
-        action="store_true",
-        help="Write full profile intent even if organs missing here (keep/pocket/kids)",
-    )
-    sd.add_argument("--ami-home", default="")
-
-    sp = setup_sub.add_parser("provider", help="Set llm/stt in ami_config.yaml")
-    sp.add_argument("--backend", required=True, choices=["ollama", "xai", "anthropic"])
-    sp.add_argument("--model", default="")
-    sp.add_argument("--base-url", default="", help="Ollama OpenAI-compat URL (…/v1)")
-    sp.add_argument("--stt-backend", default="", choices=["", "local", "google"])
-    sp.add_argument("--stt-model", default="")
-    sp.add_argument("--pull", action="store_true", help="ollama pull after write")
-    sp.add_argument("--ami-home", default="")
-
-    sm = setup_sub.add_parser("models", help="List/pull Ollama models used by AMI")
-    sm_sub = sm.add_subparsers(dest="models_cmd", required=True)
-    sml = sm_sub.add_parser("list", help="List models on configured Ollama")
-    sml.add_argument("--ami-home", default="")
-    smp = sm_sub.add_parser("pull", help="Download model into Ollama (or HTTP /api/pull)")
-    smp.add_argument("name", nargs="?", default="", help="Model name (default: config llm.model)")
-    smp.add_argument("--ami-home", default="")
-
-    ss = setup_sub.add_parser("sync", help="Process B: multi-device headspace sync provider")
-    ss.add_argument("--provider", required=True, choices=["none", "lan", "cloud"])
-    ss.add_argument("--url", default="", help="sync.endpoint (required for cloud)")
-    ss.add_argument("--token-env", default="", help="Env key name for bearer (default AMI_SYNC_TOKEN)")
-    ss.add_argument("--ami-home", default="")
+    inst.add_argument("--skip-apt", action="store_true", help="Skip sudo apt (deps already present)")
+    inst.add_argument("--branch", default="prod", help="Git branch to install (default prod)")
+    inst.add_argument("--no-stt", action="store_true", help="Skip faster-whisper extra")
 
     plug = sub.add_parser("plugin", help="Third-party + enabled_headspaces")
     plug_sub = plug.add_subparsers(dest="plugin_cmd", required=True)
@@ -990,9 +1075,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             probe=not bool(getattr(args, "no_probe", False)),
             strict=bool(getattr(args, "strict", False)),
         )
-    if args.cmd == "setup":
+    if args.cmd in ("setup", "config"):
         home = Path(args.ami_home) if getattr(args, "ami_home", "") else None
         setup_cmd = getattr(args, "setup_cmd", None)
+        if setup_cmd == "show":
+            return cmd_config_show(ami_home=home)
         if setup_cmd == "device":
             only = True if getattr(args, "only_shipped", False) else None
             if getattr(args, "portable", False):
@@ -1017,7 +1104,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 stt_backend=str(getattr(args, "stt_backend", "") or "") or None,
                 stt_model=str(getattr(args, "stt_model", "") or "") or None,
                 pull=bool(args.pull),
-                ami_home=home if home else (Path(args.ami_home) if getattr(args, "ami_home", "") else None),
+                ami_home=home,
+                open_console=bool(getattr(args, "open_console", False)),
+                api_key=str(getattr(args, "api_key", "") or "") or None,
             )
         if setup_cmd == "models":
             mhome = Path(args.ami_home) if getattr(args, "ami_home", "") else None
@@ -1025,7 +1114,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 return cmd_setup_models_list(ami_home=mhome)
             if args.models_cmd == "pull":
                 return cmd_setup_models_pull(str(args.name or ""), ami_home=mhome)
-        # bare setup — standard Process A
+        # bare config/setup — glass profile + provider defaults
         return cmd_setup(
             ami_home=home,
             force_config=bool(getattr(args, "force_config", False)),
@@ -1038,6 +1127,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             profile=str(getattr(args, "profile", "") or "") or None,
             sync_provider=str(getattr(args, "sync_provider", "") or "") or None,
             sync_url=str(getattr(args, "sync_url", "") or "") or None,
+        )
+    if args.cmd == "install":
+        return cmd_install(
+            skip_apt=bool(getattr(args, "skip_apt", False)),
+            branch=str(getattr(args, "branch", "prod") or "prod"),
+            with_stt=not bool(getattr(args, "no_stt", False)),
         )
     if args.cmd == "run":
         return cmd_run(use_release=bool(getattr(args, "release", False)))

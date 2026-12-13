@@ -39,7 +39,8 @@ def test_apply_glass_only_shipped_builtins():
     assert data["enabled_headspaces"] == ["corespace", "markdown", "neighbors"]
     assert data["entry_headspaces"] == ["corespace"]
     assert "keeper" in data["device"]["planned_headspaces"]
-    assert data["llm"]["backend"] == "ollama"
+    assert data["llm"]["backend"] == "xai"
+    assert data["llm"]["model"] == "grok-2-latest"
     assert data["sync"]["provider"] == "none"
 
 
@@ -70,7 +71,7 @@ def test_sync_lan_default_endpoint():
 def test_cmd_setup_device_glass(tmp_path: Path):
     home = tmp_path / "d"
     assert cmd_setup_device(profile="glass", ami_home=home) == 0
-    data = yaml.safe_load((home / "ami_config.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert data["device"]["profile"] == "glass"
     assert data["enabled_headspaces"] == ["corespace", "markdown", "neighbors"]
     assert (home / "data" / "corespace").is_dir()
@@ -81,7 +82,7 @@ def test_cmd_setup_sync_none(tmp_path: Path):
     home = tmp_path / "s"
     assert cmd_setup_device(profile="glass", ami_home=home) == 0
     assert cmd_setup_sync(provider="none", ami_home=home) == 0
-    data = yaml.safe_load((home / "ami_config.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert data["sync"]["provider"] == "none"
 
 
@@ -89,7 +90,7 @@ def test_cmd_setup_standard_profile(tmp_path: Path):
     home = tmp_path / "std"
     rc = cmd_setup(ami_home=home, profile="glass", doctor_after=False, pull=False)
     assert rc == 0
-    data = yaml.safe_load((home / "ami_config.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert data["device"]["profile"] == "glass"
     assert data["enabled_headspaces"][0] == "corespace"
 
@@ -111,14 +112,23 @@ def test_cli_setup_device_and_sync(tmp_path: Path):
         ]
     )
     assert rc2 == 0
-    data = yaml.safe_load((home / "ami_config.yaml").read_text(encoding="utf-8"))
+    data = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert data["sync"]["provider"] == "cloud"
     assert data["sync"]["endpoint"] == "https://sync.example/v1"
 
 
 def test_doctor_shows_profile_and_sync(tmp_path: Path, capsys):
     home = tmp_path / "doc"
-    assert cmd_setup(ami_home=home, profile="glass", doctor_after=False) == 0
+    assert (
+        cmd_setup(
+            ami_home=home,
+            profile="glass",
+            backend="ollama",
+            model="llama3.2:1b",
+            doctor_after=False,
+        )
+        == 0
+    )
     rc = cmd_doctor(ami_home=home, probe=False)
     out = capsys.readouterr().out
     assert rc == 0

@@ -174,6 +174,12 @@ In-CLI OAuth device-code without app client IDs is **not** shipped. Console logi
 ami config audio --list
 ami config audio --input-index N --output-index M
 ami config audio --input-name "USB" --output-name "USB"
+# hardware self-tests (uses devices from config.yaml):
+ami config audio --test-speaker              # 440 Hz beep on configured out
+ami config audio --test-mic                  # 2s capture; peak/rms + mic-test.wav
+ami config audio --test                      # speaker then mic
+ami config audio --test-mic --seconds 3 --save /tmp/mic.wav
+ami config audio --test-speaker --hz 880 --seconds 1
 ```
 
 Writes `audio.*` in **`config.yaml`**. Listener opens PortAudio with `input_device_index` when set (else system default).

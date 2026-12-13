@@ -603,14 +603,79 @@ def cmd_config_audio(
     output_index: Optional[int] = None,
     input_name: Optional[str] = None,
     output_name: Optional[str] = None,
+    test_mic: bool = False,
+    test_speaker: bool = False,
+    test_both: bool = False,
+    seconds: Optional[float] = None,
+    frequency_hz: Optional[float] = None,
+    save_wav: Optional[str] = None,
     ami_home: Optional[Path] = None,
 ) -> int:
-    """List or set USB/PortAudio devices in config.yaml audio block. No sudo."""
+    """List/set USB devices or run mic/speaker self-tests. No sudo."""
     from ami.day0.audio_setup import (
         apply_audio_config,
         list_audio_devices,
         match_device_by_name,
     )
+
+    # --- hardware self-tests ---
+    if test_mic or test_speaker or test_both:
+        home = _resolve_ami_home(ami_home)
+        path = _config_path(home)
+        data = _load_raw_config(path) if path.is_file() else {}
+        audio_cfg = data.get("audio") if isinstance(data.get("audio"), dict) else {}
+        from ami.day0.audio_test import test_mic as run_mic
+        from ami.day0.audio_test import test_speaker as run_spk
+
+        do_mic = test_mic or test_both
+        do_spk = test_speaker or test_both
+        sec = float(seconds) if seconds is not None else None
+        rc = 0
+        print("AMI audio test")
+        print(f"  config: {path if path.is_file() else '(none — using defaults)'}")
+        if isinstance(audio_cfg, dict):
+            print(
+                f"  devices: in={audio_cfg.get('input_device_index')} "
+                f"({audio_cfg.get('input_device_name') or 'default'}) "
+                f"out={audio_cfg.get('output_device_index')} "
+                f"({audio_cfg.get('output_device_name') or 'default'})"
+            )
+        if do_spk:
+            spk_sec = sec if sec is not None else 0.8
+            hz = float(frequency_hz) if frequency_hz is not None else 440.0
+            print(f"  speaker: playing {hz:.0f} Hz for {spk_sec:.1f}s …")
+            r = run_spk(audio_cfg if isinstance(audio_cfg, dict) else {}, seconds=spk_sec, frequency_hz=hz)
+            print(f"  speaker: {'OK' if r.ok else 'FAIL'} index={r.device_index} — {r.detail}")
+            if not r.ok:
+                rc = 1
+        if do_mic:
+            mic_sec = sec if sec is not None else 2.0
+            save = save_wav
+            if save is None and path.is_file():
+                # default capture under ami home logs
+                save = str(home / "logs" / "mic-test.wav")
+            print(f"  mic:     capturing {mic_sec:.1f}s — speak now …")
+            r = run_mic(
+                audio_cfg if isinstance(audio_cfg, dict) else {},
+                seconds=mic_sec,
+                save_path=save,
+            )
+            print(
+                f"  mic:     {'OK' if r.ok else 'FAIL'} index={r.device_index} "
+                f"peak={r.peak:.3f} rms={r.rms:.3f} — {r.detail}"
+            )
+            if r.wav_path:
+                print(f"  mic wav: {r.wav_path}")
+            if not r.ok:
+                rc = 1
+            elif r.rms < 0.005 and r.peak < 0.02:
+                # opened OK but silent — soft fail so doctor-style gate can notice
+                print("  mic:     WARN near-silent (still exit 0; check USB/gain)")
+        if rc == 0:
+            print("  result:  PASS")
+        else:
+            print("  result:  FAIL")
+        return rc
 
     if list_only or (
         input_index is None
@@ -631,8 +696,11 @@ def cmd_config_audio(
         for d in devices:
             if d.is_output:
                 print(f"    [{d.index}] {d.name}  api={d.host_api}  rate~{d.default_sample_rate}")
-        print("  set: ami config audio --input-index N --output-index M")
-        print("  or:  ami config audio --input-name USB --output-name USB")
+        print("  set:  ami config audio --input-index N --output-index M")
+        print("  or:   ami config audio --input-name USB --output-name USB")
+        print("  test: ami config audio --test-mic")
+        print("        ami config audio --test-speaker")
+        print("        ami config audio --test")
         if list_only:
             return 0
 
@@ -676,6 +744,7 @@ def cmd_config_audio(
     print(f"  output_device_index: {audio.get('output_device_index')}")
     print(f"  input_device_name:   {audio.get('input_device_name') or '(none)'}")
     print(f"  output_device_name:  {audio.get('output_device_name') or '(none)'}")
+    print("  test: ami config audio --test-mic | --test-speaker | --test")
     return 0
 
 
@@ -1124,12 +1193,18 @@ def build_parser() -> argparse.ArgumentParser:
         ss.add_argument("--token-env", default="")
         ss.add_argument("--ami-home", default="")
 
-        au = cfg_sub.add_parser("audio", help="USB/PortAudio mic+speaker selection → config.yaml audio")
+        au = cfg_sub.add_parser("audio", help="USB/PortAudio mic+speaker selection + hardware tests → config.yaml audio")
         au.add_argument("--list", action="store_true", help="List input/output devices")
         au.add_argument("--input-index", type=int, default=-1, help="PortAudio input device index")
         au.add_argument("--output-index", type=int, default=-1, help="PortAudio output device index")
         au.add_argument("--input-name", default="", help="Substring match USB mic name")
         au.add_argument("--output-name", default="", help="Substring match USB speaker name")
+        au.add_argument("--test-mic", action="store_true", help="Capture N seconds from configured mic; print levels")
+        au.add_argument("--test-speaker", action="store_true", help="Play a short tone on configured speaker")
+        au.add_argument("--test", action="store_true", help="Run speaker then mic self-test")
+        au.add_argument("--seconds", type=float, default=-1.0, help="Duration for tests (mic default 2s, speaker 0.8s)")
+        au.add_argument("--hz", type=float, default=-1.0, help="Speaker test tone frequency (default 440)")
+        au.add_argument("--save", default="", help="Mic test WAV path (default ~/.ami/logs/mic-test.wav)")
         au.add_argument("--ami-home", default="")
 
         sh = cfg_sub.add_parser("show", help="Show active config paths + headspaces (no secrets)")
@@ -1224,12 +1299,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if setup_cmd == "audio":
             in_i = getattr(args, "input_index", -1)
             out_i = getattr(args, "output_index", -1)
+            sec = getattr(args, "seconds", -1.0)
+            hz = getattr(args, "hz", -1.0)
+            save = str(getattr(args, "save", "") or "").strip()
             return cmd_config_audio(
                 list_only=bool(getattr(args, "list", False)),
                 input_index=None if in_i is None or int(in_i) < 0 else int(in_i),
                 output_index=None if out_i is None or int(out_i) < 0 else int(out_i),
                 input_name=str(getattr(args, "input_name", "") or "") or None,
                 output_name=str(getattr(args, "output_name", "") or "") or None,
+                test_mic=bool(getattr(args, "test_mic", False)),
+                test_speaker=bool(getattr(args, "test_speaker", False)),
+                test_both=bool(getattr(args, "test", False)),
+                seconds=None if sec is None or float(sec) < 0 else float(sec),
+                frequency_hz=None if hz is None or float(hz) < 0 else float(hz),
+                save_wav=save or None,
                 ami_home=home,
             )
         if setup_cmd == "device":

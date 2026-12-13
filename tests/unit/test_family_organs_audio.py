@@ -97,3 +97,61 @@ def test_cmd_config_audio_writes(tmp_path: Path):
     data = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert data["audio"]["input_device_index"] == 1
     assert data["audio"]["output_device_index"] == 2
+
+
+def test_generate_tone_wav_is_valid():
+    import wave
+    from io import BytesIO
+
+    from ami.day0.audio_test import generate_tone_wav_bytes
+
+    raw = generate_tone_wav_bytes(frequency_hz=880, seconds=0.1, sample_rate=16000)
+    with wave.open(BytesIO(raw), "rb") as wf:
+        assert wf.getnchannels() == 1
+        assert wf.getsampwidth() == 2
+        assert wf.getframerate() == 16000
+        assert wf.getnframes() >= 1600
+
+
+def test_pcm16_peak_rms_silence_and_tone():
+    import struct
+
+    from ami.day0.audio_test import _pcm16_peak_rms, generate_tone_wav_bytes
+    import wave
+    from io import BytesIO
+
+    silence = struct.pack("<" + "h" * 100, *([0] * 100))
+    peak, rms = _pcm16_peak_rms(silence)
+    assert peak == 0.0 and rms == 0.0
+
+    wav = generate_tone_wav_bytes(seconds=0.05, amplitude=0.5)
+    with wave.open(BytesIO(wav), "rb") as wf:
+        frames = wf.readframes(wf.getnframes())
+    peak2, rms2 = _pcm16_peak_rms(frames)
+    assert peak2 > 0.1
+    assert rms2 > 0.05
+
+
+def test_cli_audio_test_flags_parse():
+    from ami.cli import build_parser
+
+    p = build_parser()
+    args = p.parse_args(["config", "audio", "--test-mic", "--seconds", "1.5", "--save", "/tmp/m.wav"])
+    assert args.setup_cmd == "audio"
+    assert args.test_mic is True
+    assert args.seconds == 1.5
+    assert args.save == "/tmp/m.wav"
+    args2 = p.parse_args(["config", "audio", "--test-speaker", "--hz", "880"])
+    assert args2.test_speaker is True
+    assert args2.hz == 880.0
+    args3 = p.parse_args(["setup", "audio", "--test"])
+    assert args3.test is True
+
+
+def test_cmd_config_audio_test_without_pyaudio_fails_gracefully(tmp_path: Path):
+    """Without PortAudio, speaker/mic tests should exit non-zero, not crash."""
+    home = tmp_path / "t"
+    assert cmd_setup_device(profile="glass", ami_home=home) == 0
+    # If pyaudio is missing, FAIL; if present with no devices, may also FAIL — either way no exception
+    rc = cmd_config_audio(test_speaker=True, seconds=0.05, ami_home=home)
+    assert rc in (0, 1)

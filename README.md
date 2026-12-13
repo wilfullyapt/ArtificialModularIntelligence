@@ -40,6 +40,8 @@ ami config --profile glass
 ami config provider --backend xai --open-console --api-key '…'
 ami config audio --list
 ami config audio --input-name USB --output-name USB
+ami config audio --test-speaker
+ami config audio --test-mic
 ami doctor
 ami run
 ```
@@ -51,6 +53,9 @@ ami config show
 ami config device --profile glass
 ami config provider --backend xai|openai|anthropic|ollama
 ami config audio --list
+ami config audio --test-speaker          # hear a 440 Hz beep
+ami config audio --test-mic              # capture ~2s; levels + ~/.ami/logs/mic-test.wav
+ami config audio --test                  # speaker then mic
 ami config sync --provider none|lan|cloud
 ami doctor
 ```
@@ -61,7 +66,7 @@ ami doctor
 |------|--------|
 | Device setup | Native `ami config` / `doctor` — profiles, providers, audio, sync |
 | Builtin headspaces | glass: corespace, markdown, neighbors, **keeper**, **hearth**, **teacher**; media/company optional |
-| USB audio | `audio.*` in config.yaml; `ami config audio`; listener uses input index |
+| USB audio | `audio.*` in config.yaml; `ami config audio`; **`--test-mic` / `--test-speaker` / `--test`** |
 | Peer routing | System-1 + `delegate_headspace_task` / ask/do/call + turn receipts |
 | Skills | Per-headspace `~/.ami/data/<hs>/skills/` (markdown); draft/promote |
 | Speak | `routing.speak: auto\|thin\|llm`; WAV play honors `audio.output_*` |

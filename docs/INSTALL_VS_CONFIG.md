@@ -73,6 +73,10 @@ ami config audio --list
 ami config audio --input-index N --output-index M
 # or:
 ami config audio --input-name USB --output-name USB
+# verify hardware:
+ami config audio --test-speaker
+ami config audio --test-mic
+ami config audio --test
 ```
 
 Writes `audio.input_device_*` / `audio.output_device_*` into **config.yaml**.  

@@ -96,7 +96,26 @@ class Listener(LogBase):
         self.LISTENING_PATIENCE = config.listening_patience
         self.LISTENING_TIMEOUT = config.listening_timeout
         self.SILENCE_THRESHOLD = config.silence_threshold
+        # USB / PortAudio device from config.yaml audio block
+        audio_cfg = config.get("audio", {}) or {}
+        try:
+            from ami.day0.audio_setup import resolve_input_device_index
+
+            self.input_device_index = resolve_input_device_index(
+                audio_cfg if isinstance(audio_cfg, dict) else {}
+            )
+        except Exception:
+            self.input_device_index = None
+        try:
+            self.sample_rate = int((audio_cfg or {}).get("sample_rate") or 16000)
+        except (TypeError, ValueError):
+            self.sample_rate = 16000
+        try:
+            self.CHUNK = int((audio_cfg or {}).get("chunk") or self.CHUNK)
+        except (TypeError, ValueError):
+            pass
         self.logs.debug(f"DETECTION_THRESHOLD is {self.DETECTION_THRESHOLD}")
+        self.logs.debug(f"audio.input_device_index={self.input_device_index} rate={self.sample_rate}")
         self.logs.debug(f"SILENCE_THRESHOLD is {self.LISTENING_PATIENCE} seconds")
         self.logs.debug(f"LISTENING_PATIENCE is {self.LISTENING_PATIENCE}")
         self.logs.debug(f"SILENCE_THRESHOLD is {self.SILENCE_THRESHOLD}")
@@ -274,13 +293,18 @@ class Listener(LogBase):
         """
         self.state = ListenerState.WAITING_HOTWORD
         p = pyaudio.PyAudio()
-        mic_stream = p.open(
+        open_kwargs = dict(
             format=pyaudio.paInt16,
             channels=1,
-            rate=16000,
+            rate=int(getattr(self, "sample_rate", 16000) or 16000),
             input=True,
-            frames_per_buffer=self.CHUNK
+            frames_per_buffer=self.CHUNK,
         )
+        idx = getattr(self, "input_device_index", None)
+        if idx is not None:
+            open_kwargs["input_device_index"] = int(idx)
+            self.logs.info(f"Opening mic PortAudio index={idx}")
+        mic_stream = p.open(**open_kwargs)
 
         last_minute_buffer = []
         self.logs.debug("Waiting for hotword...")

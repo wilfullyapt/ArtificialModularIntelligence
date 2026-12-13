@@ -59,4 +59,5 @@ jobs:
             tests/unit/test_setup_doctor.py \
             tests/unit/test_device_setup.py \
             tests/unit/test_install_config_align.py \
+            tests/unit/test_family_organs_audio.py \
             -v --tb=short

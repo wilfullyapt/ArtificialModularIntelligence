@@ -82,6 +82,20 @@ def _enabled_list(data: Dict[str, Any]) -> List[str]:
     return [str(x).strip() for x in raw if str(x).strip()]
 
 
+def _sync_headspaces_block(data: Dict[str, Any]) -> None:
+    """Keep headspaces.enabled / entry mirrors aligned with flat lists."""
+    enabled = _enabled_list(data)
+    entry_raw = data.get("entry_headspaces") or []
+    entry = [str(x) for x in entry_raw] if isinstance(entry_raw, list) else []
+    hs = dict(data.get("headspaces") or {})
+    hs["enabled"] = list(enabled)
+    if entry:
+        hs["entry"] = list(entry)
+    if hs.get("sync") is not None:
+        hs["sync"] = [str(x) for x in (hs.get("sync") or []) if str(x) in enabled]
+    data["headspaces"] = hs
+
+
 def _repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
@@ -134,6 +148,7 @@ def cmd_plugin_enable(name: str, *, config_path: Optional[Path] = None) -> int:
     if key not in enabled:
         enabled.append(key)
         data["enabled_headspaces"] = enabled
+        _sync_headspaces_block(data)
         _save_raw_config(path, data)
         print(f"enabled: {key}")
     else:
@@ -150,6 +165,10 @@ def cmd_plugin_disable(name: str, *, config_path: Optional[Path] = None) -> int:
         print(f"not enabled: {key}")
         return 0
     data["enabled_headspaces"] = [x for x in enabled if x != key]
+    entry = data.get("entry_headspaces")
+    if isinstance(entry, list) and key in entry:
+        data["entry_headspaces"] = [x for x in entry if x != key]
+    _sync_headspaces_block(data)
     _save_raw_config(path, data)
     print(f"disabled: {key}")
     return 0
@@ -286,6 +305,30 @@ def cmd_doctor(
     planned = device.get("planned_headspaces") or []
     if isinstance(planned, list) and planned:
         print(f"  planned:    {', '.join(str(x) for x in planned)}")
+
+    _raw_hs = data.get("headspaces")
+    hs_block: Dict[str, Any] = _raw_hs if isinstance(_raw_hs, dict) else {}
+    if hs_block.get("sync"):
+        print(f"  hs.sync:    {', '.join(str(x) for x in (hs_block.get('sync') or []))}")
+    # Keep flat enabled_headspaces aligned with headspaces.enabled when both set
+    hs_en = hs_block.get("enabled")
+    if isinstance(hs_en, list) and hs_en and [str(x) for x in hs_en] != list(enabled):
+        print("  WARN:       headspaces.enabled != enabled_headspaces (re-run ami config --profile glass)")
+        any_fail = True
+
+    _raw_audio = data.get("audio")
+    audio: Dict[str, Any] = _raw_audio if isinstance(_raw_audio, dict) else {}
+    if audio:
+        print(
+            f"  audio.in:   index={audio.get('input_device_index')} "
+            f"name={audio.get('input_device_name') or '(default)'}"
+        )
+        print(
+            f"  audio.out:  index={audio.get('output_device_index')} "
+            f"name={audio.get('output_device_name') or '(default)'}"
+        )
+    else:
+        print("  audio:      (unset — ami config audio --list)")
 
     _raw_sync = data.get("sync")
     sync: Dict[str, Any] = _raw_sync if isinstance(_raw_sync, dict) else {}
@@ -553,6 +596,89 @@ def cmd_install(*, skip_apt: bool = False, branch: str = "prod", with_stt: bool 
     return subprocess.call(["bash", str(script)], env=env)
 
 
+def cmd_config_audio(
+    *,
+    list_only: bool = False,
+    input_index: Optional[int] = None,
+    output_index: Optional[int] = None,
+    input_name: Optional[str] = None,
+    output_name: Optional[str] = None,
+    ami_home: Optional[Path] = None,
+) -> int:
+    """List or set USB/PortAudio devices in config.yaml audio block. No sudo."""
+    from ami.day0.audio_setup import (
+        apply_audio_config,
+        list_audio_devices,
+        match_device_by_name,
+    )
+
+    if list_only or (
+        input_index is None
+        and output_index is None
+        and not (input_name or "").strip()
+        and not (output_name or "").strip()
+    ):
+        ok, devices, err = list_audio_devices()
+        print("AMI config audio — devices")
+        if not ok:
+            print(f"  FAIL: {err}")
+            return 1
+        print("  INPUTS:")
+        for d in devices:
+            if d.is_input:
+                print(f"    [{d.index}] {d.name}  api={d.host_api}  rate~{d.default_sample_rate}")
+        print("  OUTPUTS:")
+        for d in devices:
+            if d.is_output:
+                print(f"    [{d.index}] {d.name}  api={d.host_api}  rate~{d.default_sample_rate}")
+        print("  set: ami config audio --input-index N --output-index M")
+        print("  or:  ami config audio --input-name USB --output-name USB")
+        if list_only:
+            return 0
+
+    cmd_setup_bootstrap(ami_home=ami_home)
+    home = _resolve_ami_home(ami_home)
+    path = _config_path(home)
+    data = _load_raw_config(path)
+
+    in_idx = input_index
+    out_idx = output_index
+    if (input_name or "").strip() or (output_name or "").strip():
+        ok, devices, err = list_audio_devices()
+        if not ok:
+            print(f"error: {err}", file=sys.stderr)
+            return 1
+        if (input_name or "").strip():
+            m = match_device_by_name(devices, input_name or "", want_input=True)
+            if not m:
+                print(f"error: no input device matching {input_name!r}", file=sys.stderr)
+                return 2
+            in_idx = m.index
+        if (output_name or "").strip():
+            m = match_device_by_name(devices, output_name or "", want_output=True)
+            if not m:
+                print(f"error: no output device matching {output_name!r}", file=sys.stderr)
+                return 2
+            out_idx = m.index
+
+    apply_audio_config(
+        data,
+        input_index=in_idx,
+        output_index=out_idx,
+        input_name=input_name or None,
+        output_name=output_name or None,
+    )
+    _save_raw_config(path, data)
+    audio = data.get("audio") or {}
+    print("AMI config audio")
+    print(f"  wrote: {path}")
+    print(f"  input_device_index:  {audio.get('input_device_index')}")
+    print(f"  output_device_index: {audio.get('output_device_index')}")
+    print(f"  input_device_name:   {audio.get('input_device_name') or '(none)'}")
+    print(f"  output_device_name:  {audio.get('output_device_name') or '(none)'}")
+    return 0
+
+
 def cmd_config_show(*, ami_home: Optional[Path] = None) -> int:
     """Show active config path + headspace/provider summary (no secrets)."""
     home = _resolve_ami_home(ami_home)
@@ -560,6 +686,8 @@ def cmd_config_show(*, ami_home: Optional[Path] = None) -> int:
     data = _load_raw_config(path)
     llm = data.get("llm") or {}
     device = data.get("device") or {}
+    audio = data.get("audio") or {}
+    hs = data.get("headspaces") or {}
     print("AMI config (no sudo)")
     print(f"  ami_home:  {home}")
     print(f"  config:    {path} ({'ok' if path.is_file() else 'MISSING'})")
@@ -567,7 +695,12 @@ def cmd_config_show(*, ami_home: Optional[Path] = None) -> int:
     print(f"  profile:   {device.get('profile') if isinstance(device, dict) else '(unset)'}")
     print(f"  enabled:   {', '.join(_enabled_list(data)) or '(none)'}")
     print(f"  entry:     {', '.join(str(x) for x in (data.get('entry_headspaces') or []))}")
+    if isinstance(hs, dict) and hs.get("sync"):
+        print(f"  hs.sync:   {', '.join(str(x) for x in hs.get('sync') or [])}")
     print(f"  llm:       {llm.get('backend')} / {llm.get('model')}")
+    if isinstance(audio, dict):
+        print(f"  audio.in:  index={audio.get('input_device_index')} name={audio.get('input_device_name') or '(default)'}")
+        print(f"  audio.out: index={audio.get('output_device_index')} name={audio.get('output_device_name') or '(default)'}")
     print(f"  data:      {home / 'data'}/<headspace>/")
     print(f"  receipts:  {home / 'conversations'}/")
     print(f"  logs:      {home / 'logs'}/")
@@ -991,6 +1124,14 @@ def build_parser() -> argparse.ArgumentParser:
         ss.add_argument("--token-env", default="")
         ss.add_argument("--ami-home", default="")
 
+        au = cfg_sub.add_parser("audio", help="USB/PortAudio mic+speaker selection → config.yaml audio")
+        au.add_argument("--list", action="store_true", help="List input/output devices")
+        au.add_argument("--input-index", type=int, default=-1, help="PortAudio input device index")
+        au.add_argument("--output-index", type=int, default=-1, help="PortAudio output device index")
+        au.add_argument("--input-name", default="", help="Substring match USB mic name")
+        au.add_argument("--output-name", default="", help="Substring match USB speaker name")
+        au.add_argument("--ami-home", default="")
+
         sh = cfg_sub.add_parser("show", help="Show active config paths + headspaces (no secrets)")
         sh.add_argument("--ami-home", default="")
 
@@ -1080,6 +1221,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         setup_cmd = getattr(args, "setup_cmd", None)
         if setup_cmd == "show":
             return cmd_config_show(ami_home=home)
+        if setup_cmd == "audio":
+            in_i = getattr(args, "input_index", -1)
+            out_i = getattr(args, "output_index", -1)
+            return cmd_config_audio(
+                list_only=bool(getattr(args, "list", False)),
+                input_index=None if in_i is None or int(in_i) < 0 else int(in_i),
+                output_index=None if out_i is None or int(out_i) < 0 else int(out_i),
+                input_name=str(getattr(args, "input_name", "") or "") or None,
+                output_name=str(getattr(args, "output_name", "") or "") or None,
+                ami_home=home,
+            )
         if setup_cmd == "device":
             only = True if getattr(args, "only_shipped", False) else None
             if getattr(args, "portable", False):

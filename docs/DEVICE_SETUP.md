@@ -14,15 +14,16 @@ Standardize **headspaces** and **model downloads** before any SKU-specific featu
 
 ```bash
 # Clone / install code, then:
-python -m ami.cli setup --profile glass --pull
-python -m ami.cli doctor
-python -m ami.cli run
+ami config --profile glass --pull
+ami doctor
+ami run
 ```
 
 What `setup --profile …` always does:
 
-1. Ensure `~/.ami/` layout + `ami_config.yaml` + `.env` scaffold  
-2. Write **`device.profile`** and **`enabled_headspaces` / `entry_headspaces`** from the profile  
+1. Ensure `~/.ami/` layout + `config.yaml` + `.env` scaffold  
+2. Write **`device.profile`**, **`enabled_headspaces` / `entry_headspaces`**, and **`headspaces.{enabled,entry,sync}`** from the profile
+2b. Seed **`audio.*`** defaults (USB mic/spk set later via `ami config audio`)  
 3. Write default **`llm` / `stt`** for that profile  
 4. Default **`sync.provider`** (glass=`none`, keep/pocket/kids=`lan`)  
 5. Create `~/.ami/data/<headspace>/` dirs  
@@ -35,15 +36,15 @@ This is **not** first boot. It is when the household connects devices so headspa
 
 ```bash
 # Standalone (no multi-device):
-python -m ami.cli setup sync --provider none
+ami config sync --provider none
 
 # Home keep on LAN:
-python -m ami.cli setup sync --provider lan --url http://192.168.0.50:4179/v1
+ami config sync --provider lan --url http://192.168.0.50:4179/v1
 
 # Hosted / cloud headspace sync:
-python -m ami.cli setup sync --provider cloud --url https://sync.example.com/v1
+ami config sync --provider cloud --url https://sync.example.com/v1
 # then put bearer in ~/.ami/.env as AMI_SYNC_TOKEN=…  (never printed by CLI)
-python -m ami.cli doctor
+ami doctor
 ```
 
 ---

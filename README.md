@@ -12,7 +12,7 @@ Hermes doorway (narthex) is a separate path.
 
 ## Device setup (native CLI) — start here
 
-**Two layers** (see [docs/INSTALL_VS_CONFIG.md](docs/INSTALL_VS_CONFIG.md) · [docs/HEADSPACES.md](docs/HEADSPACES.md)):
+**Two layers** (full detail: [docs/INSTALL_AND_CONFIG.md](docs/INSTALL_AND_CONFIG.md) · [docs/HEADSPACES.md](docs/HEADSPACES.md) · [docs/INSTALL_VS_CONFIG.md](docs/INSTALL_VS_CONFIG.md)):
 
 | Layer | Command | sudo? | Writes |
 |-------|---------|-------|--------|
@@ -38,16 +38,19 @@ AMI_BRANCH=prod bash rpi_install.sh
 # Layer 2 — config (NO sudo)
 ami config --profile glass
 ami config provider --backend xai --open-console --api-key '…'
+ami config audio --list
+ami config audio --input-name USB --output-name USB
 ami doctor
 ami run
 ```
 
-Glass defaults: headspaces `corespace` + `markdown` + `neighbors`; LLM **xAI** `grok-2-latest`.
+Glass defaults: headspaces `corespace`, `markdown`, `neighbors`, `keeper`, `hearth`, `teacher`; LLM **xAI** `grok-2-latest`; USB via `audio.*` in **config.yaml**.
 
 ```bash
 ami config show
 ami config device --profile glass
 ami config provider --backend xai|openai|anthropic|ollama
+ami config audio --list
 ami config sync --provider none|lan|cloud
 ami doctor
 ```
@@ -56,12 +59,13 @@ ami doctor
 
 | Area | Status |
 |------|--------|
-| Device setup | Native `ami setup` / `doctor` — profiles, models, sync provider |
-| Builtin headspaces | `corespace`, `markdown`, `neighbors` (glass default); `media`/`company` present |
+| Device setup | Native `ami config` / `doctor` — profiles, providers, audio, sync |
+| Builtin headspaces | glass: corespace, markdown, neighbors, **keeper**, **hearth**, **teacher**; media/company optional |
+| USB audio | `audio.*` in config.yaml; `ami config audio`; listener uses input index |
 | Peer routing | System-1 + `delegate_headspace_task` / ask/do/call + turn receipts |
 | Skills | Per-headspace `~/.ami/data/<hs>/skills/` (markdown); draft/promote |
-| Speak | `routing.speak: auto\|thin\|llm` |
-| Inference | `llm.backend: ollama \| xai \| anthropic` |
+| Speak | `routing.speak: auto\|thin\|llm`; WAV play honors `audio.output_*` |
+| Inference | `llm.backend: ollama \| xai \| openai \| anthropic` |
 | STT | `stt.backend: local` (faster-whisper extra) or `google` |
 | Hardware | [ASSEMBLY.md](ASSEMBLY.md) · [I2S HAT brief](docs/hardware/PCB_BRIEF_I2S_AUDIO.md) |
 | CI | `.github/workflows/headless.yml` |

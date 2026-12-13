@@ -28,6 +28,9 @@ SHIPPED_BUILTIN_HEADSPACES: Tuple[str, ...] = (
     "corespace",
     "markdown",
     "neighbors",
+    "keeper",
+    "hearth",
+    "teacher",
     "media",
     "company",
 )
@@ -59,7 +62,14 @@ DEVICE_PROFILES: Dict[str, DeviceProfile] = {
     "glass": DeviceProfile(
         id="glass",
         description="Magic Mirror / Alexa-competitor wall glass (AMI monorepo production default)",
-        enabled_headspaces=("corespace", "markdown", "neighbors"),
+        enabled_headspaces=(
+            "corespace",
+            "markdown",
+            "neighbors",
+            "keeper",
+            "hearth",
+            "teacher",
+        ),
         entry_headspaces=("corespace",),
         planned_headspaces=(
             "corespace",
@@ -213,6 +223,23 @@ def apply_device_profile(
     data["device"] = device
     data["enabled_headspaces"] = enabled
     data["entry_headspaces"] = entry
+
+    # Explicit headspaces block in config.yaml (used + sync policy)
+    hs_block = dict(data.get("headspaces") or {})
+    hs_block["enabled"] = list(enabled)
+    hs_block["entry"] = list(entry)
+    hs_block["planned"] = list(device.get("planned_headspaces") or [])
+    # which organs participate in multi-device sync (subset of enabled)
+    default_syncable = [h for h in enabled if h in ("markdown", "hearth", "teacher", "corespace")]
+    hs_block["sync"] = list(hs_block.get("sync") or default_syncable)
+    hs_block["filespace_root"] = "~/.ami/data"  # documentation key; runtime uses Config.headspace_data_dir
+    data["headspaces"] = hs_block
+
+    # audio defaults (USB mic/spk filled by ami config audio)
+    if not isinstance(data.get("audio"), dict):
+        from ami.day0.audio_setup import DEFAULT_AUDIO
+
+        data["audio"] = dict(DEFAULT_AUDIO)
 
     if set_models:
         from ami.day0.provider_setup import apply_llm_provider, apply_stt

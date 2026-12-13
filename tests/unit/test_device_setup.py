@@ -36,7 +36,14 @@ def test_apply_glass_only_shipped_builtins():
     data: dict = {}
     apply_device_profile(data, "glass")
     assert data["device"]["profile"] == "glass"
-    assert data["enabled_headspaces"] == ["corespace", "markdown", "neighbors"]
+    assert data["enabled_headspaces"] == [
+        "corespace",
+        "markdown",
+        "neighbors",
+        "keeper",
+        "hearth",
+        "teacher",
+    ]
     assert data["entry_headspaces"] == ["corespace"]
     assert "keeper" in data["device"]["planned_headspaces"]
     assert data["llm"]["backend"] == "xai"
@@ -73,7 +80,14 @@ def test_cmd_setup_device_glass(tmp_path: Path):
     assert cmd_setup_device(profile="glass", ami_home=home) == 0
     data = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8"))
     assert data["device"]["profile"] == "glass"
-    assert data["enabled_headspaces"] == ["corespace", "markdown", "neighbors"]
+    assert data["enabled_headspaces"] == [
+        "corespace",
+        "markdown",
+        "neighbors",
+        "keeper",
+        "hearth",
+        "teacher",
+    ]
     assert (home / "data" / "corespace").is_dir()
     assert (home / "data" / "neighbors").is_dir()
 

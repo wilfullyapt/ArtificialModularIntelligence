@@ -31,8 +31,20 @@ from .provider_setup import (
     pull_ollama_model,
 )
 from .systemd_unit import default_unit_path, render_user_unit
+from .audio_setup import (
+    DEFAULT_AUDIO,
+    apply_audio_config,
+    list_audio_devices,
+    resolve_input_device_index,
+    resolve_output_device_index,
+)
 
 __all__ = [
+    "DEFAULT_AUDIO",
+    "apply_audio_config",
+    "list_audio_devices",
+    "resolve_input_device_index",
+    "resolve_output_device_index",
     "ENV_TEMPLATE",
     "bootstrap",
     "ensure_ami_home",

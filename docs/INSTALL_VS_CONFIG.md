@@ -1,7 +1,9 @@
 # INSTALL vs CONFIG — AMI glass (production)
 
-**Branch intent:** `feat/install-config-align`  
-**Sudo boundary:** install may need root for apt; **config never needs sudo**.
+**Sudo boundary:** install may need root for apt; **config never needs sudo**.  
+**Path SoR:** `~/.ami/config.yaml` (legacy `ami_config.yaml` still read).
+
+**Excruciating detail:** [INSTALL_AND_CONFIG.md](INSTALL_AND_CONFIG.md) · [HEADSPACES.md](HEADSPACES.md)
 
 ---
 
@@ -28,20 +30,21 @@ Install does **not**:
 
 - write LLM keys
 - choose headspaces
-- set cloud provider
+- set USB mic/speaker
+- set cloud provider / sync
 
 ---
 
 ## Layer 2 — Config (AMI product — no sudo)
 
 **SoR file:** `~/.ami/config.yaml`  
-(legacy `~/.ami/ami_config.yaml` still read; migrated on write)
-
 **Secrets:** `~/.ami/.env` only
 
 ```bash
 ami config --profile glass
 ami config provider --backend xai --open-console --api-key '…'
+ami config audio --list
+ami config audio --input-name USB --output-name USB
 ami doctor
 ami run
 ```
@@ -53,13 +56,27 @@ ami run
 | Key | Glass production default |
 |-----|--------------------------|
 | `device.profile` | `glass` |
-| `enabled_headspaces` | `corespace`, `markdown`, `neighbors` |
-| `entry_headspaces` | `corespace` |
-| `device.planned_headspaces` | + keeper, hearth, teacher (future) |
+| `enabled_headspaces` / `headspaces.enabled` | corespace, markdown, neighbors, **keeper**, **hearth**, **teacher** |
+| `entry_headspaces` / `headspaces.entry` | `corespace` |
+| `headspaces.sync` | markdown, hearth, teacher, corespace |
+| `device.planned_headspaces` | same family set |
 | `llm.backend` | **`xai`** |
 | `llm.model` | `grok-2-latest` |
 | `stt.backend` / `model` | `local` / `tiny` |
+| `audio.*` | defaults; fill via `ami config audio` |
 | `sync.provider` | `none` |
+
+### USB mic + speaker
+
+```bash
+ami config audio --list
+ami config audio --input-index N --output-index M
+# or:
+ami config audio --input-name USB --output-name USB
+```
+
+Writes `audio.input_device_*` / `audio.output_device_*` into **config.yaml**.  
+Listener opens the mic with `input_device_index`. WAV playback helper uses `output_device_index`.
 
 ### Providers (console OAuth → API key)
 
@@ -72,16 +89,16 @@ ami run
 
 ```bash
 ami config provider --backend xai --open-console
-# log in at console, create key, then:
 ami config provider --backend xai --api-key 'xai-…'
-# value never printed by doctor/secrets
 ```
 
-True in-CLI OAuth device flow is **not** shipped (no app client IDs). Browser console login + API key is the supported path.
+True in-CLI OAuth device flow is **not** shipped. Browser console + API key is supported.
 
 ---
 
 ## Headspaces — which, where, how
+
+See **[HEADSPACES.md](HEADSPACES.md)** for full lifecycle (discover → load → route → filespace → sync).
 
 ### Which (glass production)
 
@@ -90,13 +107,15 @@ True in-CLI OAuth device flow is **not** shipped (no app client IDs). Browser co
 | **corespace** | time / adult entry | yes |
 | **markdown** | lists / notes / QR | yes |
 | **neighbors** | LAN mesh | yes |
-| media / company | optional | no (desk may enable company) |
-| keeper / hearth / teacher | planned family OS | listed in `planned_headspaces` only until built |
+| **keeper** | system knower / doctor explain | yes |
+| **hearth** | family coordination board | yes |
+| **teacher** | child lessons | yes |
+| media / company | optional | no |
 
 ### Store where
 
 ```text
-~/.ami/config.yaml              # enable lists + llm/stt/sync (SoR)
+~/.ami/config.yaml              # enable + sync + audio + llm (SoR)
 ~/.ami/data/<headspace_id>/     # filespace: skills, state, organ data
 ~/.ami/data/<hs>/skills/        # active skill markdown (seeded from builtin)
 ~/.ami/plugins/<id>/            # third-party headspaces
@@ -105,10 +124,10 @@ ami/builtin/<id>/               # first-party code (git)
 
 ### How initialized
 
-1. `ami config --profile glass` sets `enabled_headspaces` in **config.yaml**  
-2. Creates `~/.ami/data/<id>/` for each enabled id  
-3. Runtime `PluginRegistry` loads builtins whose names are enabled  
-4. Skills copy-once from `ami/builtin/<id>/skills/` into filespace on first use  
+1. `ami config --profile glass` sets `enabled_headspaces` **and** `headspaces.{enabled,entry,sync}` in **config.yaml**
+2. Creates `~/.ami/data/<id>/` for each enabled id
+3. Runtime `PluginRegistry` loads builtins whose names are enabled
+4. Skills copy-once from `ami/builtin/<id>/skills/` into filespace on first use
 
 ---
 
@@ -120,7 +139,8 @@ AMI_BRANCH=prod bash rpi_install.sh
 # 2) config (no sudo)
 ami config --profile glass
 ami config provider --backend xai --open-console --api-key "$XAI_API_KEY"
-# USB mic/spk: set OS default devices until ami config audio ships
+ami config audio --list
+ami config audio --input-name USB --output-name USB
 ami doctor
 ami run
 ```
